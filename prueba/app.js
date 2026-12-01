@@ -61,6 +61,7 @@
   function sinAcentos(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   function firma(x) { try { return JSON.stringify(x); } catch (e) { return String(Math.random()); } }
   var ICON = {
+    estrella: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>',
     marco: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5"/></svg>',
     ubicame: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.3 3.7a1 1 0 00-1.1-.2L3.6 10.1a1 1 0 00.1 1.9l6.6 1.7 1.7 6.6a1 1 0 001.9.1l6.6-15.6a1 1 0 00-.2-1.1z"/></svg>',
     play: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 001.5.86l11-6.5a1 1 0 000-1.72l-11-6.5A1 1 0 008 5.5z"/></svg>',
@@ -348,14 +349,14 @@
     function t(id, txt, ic, extra) { return '<a class="tab' + (s === id ? ' activo' : '') + '" href="#' + id + '">' + ic + '<span>' + txt + '</span>' + (extra || '') + '</a>'; }
     return '<nav class="tabs solo-cel" aria-label="Secciones">' +
       t('chats', 'Chats', ICON.chat, n ? '<span class="punto">' + n + '</span>' : '') +
-      t('contactos', 'Contactos', ICON.personas) + t('campanas', 'Campañas', ICON.enviar) + t('semaforo', 'Semáforo', ICON.semaforo) + '</nav>';
+      t('interesados', 'Interesados', ICON.estrella, nInt() ? '<span class="punto">' + nInt() + '</span>' : '') + t('contactos', 'Contactos', ICON.personas) + t('campanas', 'Campañas', ICON.enviar) + t('semaforo', 'Semáforo', ICON.semaforo) + '</nav>';
   }
   function barraEscritorio() {
     var s = seccion(), n = totalSinLeer();
     function b(id, txt, extra) { return '<a class="' + (s === id ? 'activo' : '') + '" href="#' + id + '">' + txt + (extra || '') + '</a>'; }
     return '<header class="barra escritorio solo-escritorio">' +
       '<div class="marca-app"><div class="login-icono chico">' + ICON.chat.replace('currentColor', '#0B6B4F') + '</div><b>Space Chat</b>' + (DEMO ? '<span class="badge demo">Demo</span>' : '') + '</div>' +
-      '<nav class="nav-escritorio" aria-label="Secciones">' + b('chats', 'Chats', n ? ' <span class="contador mini">' + n + '</span>' : '') + b('contactos', 'Contactos') + b('campanas', 'Campañas') + b('semaforo', 'Semáforo') + '</nav>' +
+      '<nav class="nav-escritorio" aria-label="Secciones">' + b('chats', 'Chats', n ? ' <span class="contador mini">' + n + '</span>' : '') + b('interesados', 'Nuevos interesados', nInt() ? ' <span class="contador mini">' + nInt() + '</span>' : '') + b('contactos', 'Contactos') + b('campanas', 'Campañas') + b('semaforo', 'Semáforo') + '</nav>' +
       '<div class="barra-der"><button class="icono-btn" data-accion="marco" aria-label="Pedirle a Marco que revise" title="Pedirle a Marco que revise">' + ICON.marco + '</button><button class="icono-btn" data-accion="notif" aria-label="Activar notificaciones" title="Activar notificaciones">' + ICON.campana + '</button>' +
       '<span class="quien">' + esc(E.sesion.nombre || E.sesion.correo) + '</span><button class="icono-btn" data-accion="salir" aria-label="Cerrar sesión" title="Cerrar sesión">' + ICON.salir + '</button></div></header>';
   }
@@ -375,6 +376,7 @@
     if (r === 'contactos') return vistaContactos();
     if (r === 'campanas') return vistaCampanas();
     if (r === 'semaforo') return vistaSemaforo();
+    if (r === 'interesados') return vistaInteresados();
     if (r.indexOf('chat/') === 0) return vistaChats(decodeURIComponent(r.slice(5)));
     return vistaChats('');
   }
@@ -1817,6 +1819,60 @@
   }
 
   // ================================================================== SEMÁFORO
+  // ================================================================== NUEVOS INTERESADOS (30 nov · para Humberto y Diego)
+  // Doctores en etapa Interesado o Cita. "Nuevo" = todavía no lo has abierto tú (se recuerda en este teléfono).
+  function claveVistos() { return 'sc_int_vistos_' + String(E.sesion && E.sesion.correo || ''); }
+  function vistosInt() { try { return JSON.parse(localStorage.getItem(claveVistos()) || '{}'); } catch (e) { return {}; } }
+  function marcarVistoInt(tel) { var v = vistosInt(); v[tel] = Date.now(); try { localStorage.setItem(claveVistos(), JSON.stringify(v)); } catch (e) {} }
+  function listaInt() { return E.chats.filter(function (c) { return c.etapa === 'Interesado' || c.etapa === 'Cita'; }).sort(function (a, b) { return String(b.ultimaHora || '').localeCompare(String(a.ultimaHora || '')); }); }
+  function esNuevoInt(c, v) { return !(v || vistosInt())[c.telefono]; }
+  function nInt() { if (!E.sesion) return 0; var v = vistosInt(); return listaInt().filter(function (c) { return esNuevoInt(c, v); }).length; }
+  function textoSaludoInt(c) {
+    var y = yo(), quien = y ? y.corto : 'su asesor';
+    var trato = ((String(c.titulo || '').trim() || 'Dr(a).') + ' ' + (c.apellido || c.nombre || '')).trim();
+    return 'Hola ' + trato + ', buen día. Soy ' + quien + ', asesor de Médica Country. Le escribo porque nos pidió información de los consultorios en Country Club. ¿Le comparto los detalles y el plan de pagos?';
+  }
+  function vistaInteresados() {
+    E.telSel = ''; E.vista = 'interesados';
+    if (!E.filtroInt) E.filtroInt = 'Nuevos';
+    function dibujar() {
+      if (seccion() !== 'interesados') return;
+      var v = vistosInt(), y = yo(), todos = listaInt();
+      var nuevos = todos.filter(function (c) { return esNuevoInt(c, v); });
+      var mios = y ? todos.filter(function (c) { return asesorDe(c) === y.id; }) : [];
+      var l = E.filtroInt === 'Nuevos' ? nuevos : E.filtroInt === 'Míos' ? mios : todos;
+      var chips = '<div class="chips claros" style="flex-wrap:wrap">' + [['Nuevos', nuevos.length]].concat(y ? [['Míos', mios.length]] : []).concat([['Todos', todos.length]]).map(function (x) {
+        return '<button type="button" class="chip' + (E.filtroInt === x[0] ? ' activo' : '') + '" data-fint="' + x[0] + '">' + x[0] + ' · ' + x[1] + '</button>';
+      }).join('') + '</div>';
+      var tarjetas = !E.listos.chats && !todos.length ? '<p class="nota">Cargando…</p>' : !l.length ? '<p class="vacio">' + (E.filtroInt === 'Nuevos' ? 'No hay interesados nuevos. 👌' : 'No hay interesados aquí.') + '</p>' :
+        l.map(function (c) {
+          var nuevo = esNuevoInt(c, v), as = asesorDe(c);
+          return '<section class="tarjeta" style="gap:10px' + (nuevo ? ';box-shadow:inset 4px 0 0 var(--verde),var(--sombra)' : '') + '">' +
+            '<div style="display:flex;gap:12px;align-items:center">' + avatar(c) + '<div style="min-width:0;flex:1"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(nombreDe(c)) + tempIcono(c) + '</b><span class="nota" style="margin:0;white-space:nowrap">' + esc(horaCorta(c.ultimaHora)) + '</span></div>' +
+            '<div class="nota" style="margin:2px 0 0">' + esc([c.especialidad, c.etapa, as ? '👤 ' + (NOMBRE_ASESOR[as] || as) : 'Sin asesor'].filter(Boolean).join(' · ')) + (nuevo ? ' · <b style="color:var(--verde)">Nuevo</b>' : '') + '</div></div></div>' +
+            (c.ultimoMsg ? '<div style="background:#F3F6F4;border-radius:10px;padding:8px 10px;font-size:14px;color:#3F4A45">«' + esc(c.ultimoMsg) + '»</div>' : '') +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="boton-sec" style="flex:1" target="_blank" rel="noopener" data-int-wa="' + esc(c.telefono) + '" href="https://wa.me/' + esc(c.telefono) + '?text=' + encodeURIComponent(textoSaludoInt(c)) + '">💬 Escribirle</a>' +
+            '<a class="boton-sec" style="flex:1" href="#chat/' + esc(c.telefono) + '" data-int-ver="' + esc(c.telefono) + '">Ver chat y ficha</a>' +
+            (y && as !== y.id ? '<button type="button" class="boton-sec" style="flex:1" data-int-tomar="' + esc(c.telefono) + '">Me lo quedo</button>' : '') + '</div></section>';
+        }).join('');
+      var cuerpo = '<p class="nota" style="margin:0">Los doctores que pidieron información. «Escribirle» abre tu WhatsApp con un saludo listo; después sube los screenshots desde «Ver chat y ficha».</p>' + chips + tarjetas;
+      if (esCompu()) app.innerHTML = barraEscritorio() + '<div class="contenido"><div class="pagina angosta"><h1>Nuevos interesados</h1>' + cuerpo + '</div></div>';
+      else app.innerHTML = '<header class="barra"><h1>Nuevos interesados</h1></header><div class="contenido"><div class="pagina">' + cuerpo + '</div></div>' + tabs();
+      enlazarComunes();
+      app.querySelectorAll('[data-fint]').forEach(function (b) { b.onclick = function () { E.filtroInt = b.getAttribute('data-fint'); dibujar(); }; });
+      app.querySelectorAll('[data-int-wa],[data-int-ver]').forEach(function (a) { a.addEventListener('click', function () { marcarVistoInt(a.getAttribute('data-int-wa') || a.getAttribute('data-int-ver')); if (a.hasAttribute('data-int-wa')) setTimeout(dibujar, 300); }); });
+      app.querySelectorAll('[data-int-tomar]').forEach(function (b) { b.onclick = function () {
+        var tel = b.getAttribute('data-int-tomar'), c = E.chats.filter(function (x) { return x.telefono === tel; })[0]; if (!c) return;
+        b.disabled = true;
+        api('asignarAsesor', tel, y.id).then(function (nc) { c.perfil = nc.perfil; marcarVistoInt(tel); toast('Ahora es tuyo: ' + nombreDe(c)); dibujar(); })
+          .catch(function (e) { b.disabled = false; toast(e.message, 'error'); });
+      }; });
+    }
+    E.pintarInt = dibujar;
+    dibujar();
+    sincronizar().then(dibujar).catch(function () {});
+  }
+
   function vistaSemaforo() {
     E.telSel = ''; E.vista = 'semaforo';
     function dibujar() {
@@ -2258,7 +2314,7 @@
   if (E.sesion) cargarCache();
   pintar();
   // Con la app abierta, revisa si hay mensajes nuevos cada 12 s (y al volver a la app).
-  setInterval(function () { if (E.sesion && !document.hidden && seccion() === 'chats') sincronizar(); }, 12000);
+  setInterval(function () { if (E.sesion && !document.hidden && (seccion() === 'chats' || seccion() === 'interesados')) sincronizar().then(function () { if (seccion() === 'interesados' && E.pintarInt) E.pintarInt(); }); }, 12000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && E.sesion) sincronizar(); });
   // El contador de "puedes escribirle libre por…" se actualiza cada minuto.
   setInterval(function () { if (E.telSel && $('avisoVentana')) pintarConv(false); }, 60000);
