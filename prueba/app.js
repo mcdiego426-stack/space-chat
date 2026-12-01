@@ -227,6 +227,7 @@
       reenviarArchivo: function () { return { estado: 'enviado', hora: new Date().toISOString() }; },
       semaforo: function () { return { calidadMeta: 'Sin avisos', estadoPlantilla: 'En revisión', tope: 250, lotes: [{ lote: 1, fecha: hace(60 * 52), enviados: 20, entregados: 19, si: 4, baja: 1, fallidos: 1, semaforo: 'Verde' }] }; },
       guardarSuscripcion: function () { return true; },
+      asignarAsesor: function (tel, id) { var c = cs.filter(function (x) { return x.telefono === tel; })[0] || {}; var p = {}; try { p = JSON.parse(c.perfil || '{}'); } catch (e) {} p.asesor = id; c.perfil = JSON.stringify(p); return c; },
       guardarCaptura: function (tel, d) {
         if (!d || !d.base64) throw new Error('No llegó la imagen');
         var h = new Date().toISOString();
