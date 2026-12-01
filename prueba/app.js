@@ -20,7 +20,7 @@
   function $(id) { return document.getElementById(id); }
   function toast(t, tipo) {
     var el = $('toast'); el.textContent = t; el.className = 'ver' + (tipo ? ' ' + tipo : '');
-    clearTimeout(toast._t); toast._t = setTimeout(function () { el.className = ''; }, 3200);
+    clearTimeout(toast._t); toast._t = setTimeout(function () { el.className = ''; }, Math.max(3200, String(t).length * 55));
   }
   function esCompu() { return window.matchMedia('(min-width: 900px)').matches; }
   function nombreDe(c) { return ((c.titulo ? c.titulo + ' ' : '') + (c.nombre || '') + ' ' + (c.apellido || '')).trim() || telBonito(c.telefono); }
@@ -120,11 +120,14 @@
     }
     var cuerpo = { fn: fn, args: args };
     if (E.sesion && E.sesion.sesion) cuerpo.sesion = E.sesion.sesion;
-    return fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(cuerpo) })
-      .then(function (r) { return r.json(); }, function () { throw new Error('Sin conexión. Revisa tu internet.'); })
+    // Tiempo límite: si el cerebro no contesta, se avisa en vez de quedarse cargando para siempre.
+    var limite = fn === 'mandarLote' ? 330000 : /^(enviarArchivo|reenviarArchivo|archivo|importarContactos|guardarCaptura)$/.test(fn) ? 120000 : 45000;
+    var ctl = window.AbortController ? new AbortController() : null, reloj = ctl ? setTimeout(function () { ctl.abort(); }, limite) : null;
+    return fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(cuerpo), signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { clearTimeout(reloj); return r.json(); }, function (e) { clearTimeout(reloj); throw new Error(e && e.name === 'AbortError' ? 'Tardó demasiado en contestar: revisa si sí se hizo antes de reintentar.' : 'Sin conexión. Revisa tu internet.'); })
       .then(function (j) {
         if (!j.ok) {
-          if (/Sesión|Inicia sesión/.test(j.mensaje)) cerrarSesion();
+          if (/Sesión|Inicia sesión/.test(j.mensaje)) { cerrarSesion(); toast('Tu sesión venció: vuelve a entrar con Google.', 'error'); }
           throw new Error(j.mensaje || 'Error');
         }
         return j.data;
@@ -160,6 +163,7 @@
       ]
     };
     var archivosDemo = { n: 0 };
+    var capturasDemo = {};
     var marcoPedido = false;
     var propuestasDemo = [
       { id: 'p1', telefono: '523300000002', etapaPropuesta: 'Interesado', nivel: 'caliente', resumen: 'Preguntó los metros del consultorio más chico. Respondió rápido.', siguientePaso: 'Mandarle el plano con metros y precio del más chico.', estado: 'pendiente' },
@@ -200,13 +204,35 @@
         p.estado = decision; return true;
       },
       importarContactos: function () { return { nuevos: 0, repetidos: 0, sinTelefono: 0 }; },
-      vistaPreviaLote: function (cuantos) {
-        var nuevos = cs.filter(function (c) { return c.etapa === 'Nuevo'; }), lista = nuevos.slice(0, cuantos);
-        return { plantilla: 'primer_contacto_medica_country', estadoPlantilla: 'En revisión', cuantos: lista.length, disponibles: nuevos.length, enviadosHoy: 0, tope: 250, costoAprox: Math.round(lista.length * 0.7298 * 1.16), excluidosBaja: 1, ejemplo: lista[0] || null, semaforo: 'Verde' };
+      plantillasAprobadas: function () {
+        return [
+          { nombre: 'primer_contacto_medica_country', idioma: 'es_MX', encabezado: 'IMAGE', cuerpo: 'Dr(a). {{1}}:\n\nEspero que se encuentre bien. Le escribo en nombre de Alto Espacio, colaborador de MÉDICA COUNTRY, un nuevo desarrollo médico en la colonia Country Club de Guadalajara…', botones: ['Sí, quiero información', 'No me interesa'], variables: ['1'], resultados: { enviados: 67, interesados: 4, baja: 1 } },
+          { nombre: 'mensualidades_country', idioma: 'es_MX', encabezado: 'IMAGE', cuerpo: 'Hola {{1}}, acceda a su propio consultorio en Country Club con *mensualidades sin intereses desde $5,750 al mes.*\n\nAparte su lugar con *$50,000 reembolsables*. *MÉDICA COUNTRY*, desarrollo 100% médico.\n\n¿Gusta que le agendemos una cita con uno de nuestros asesores?', botones: ['Sí, agendar cita', 'No me interesa'], variables: ['1'], resultados: null }
+        ];
+      },
+      vistaPreviaLote: function (cuantos, opc) {
+        opc = opc || {};
+        var nuevos = cs.filter(function (c) { return c.etapa === 'Nuevo'; }), base = opc.fuente === 'lista' ? nuevos.slice(0, 100) : nuevos, lista = base.slice(0, cuantos);
+        var pl = Demo.plantillasAprobadas().filter(function (t) { return t.nombre === opc.plantilla; })[0];
+        var ej = lista[0], txt = '';
+        if (pl && ej) txt = pl.cuerpo.replace('{{1}}', /Dr\(a\)/.test(pl.cuerpo) ? ej.apellido : (ej.titulo || 'Dr(a).') + ' ' + ej.apellido);
+        return { plantilla: opc.plantilla, cuantos: lista.length, disponibles: base.length, lista: { total: 100, nota: '100 médicos únicos · 72 especialidades' }, enviadosHoy: 0, tope: 250, costoAprox: Math.round(lista.length * 0.7298 * 1.16), excluidosBaja: 1, ejemplo: ej || null, textoEjemplo: txt, semaforo: 'Verde' };
       },
       mandarLote: function () { throw new Error('Modo demo: no manda mensajes'); },
+      mandarmePrueba: function () { return { tel: '…4236' }; },
+      verListaLote: function () { var n = cs.filter(function (c) { return c.etapa === 'Nuevo'; }).slice(0, 100); return { total: n.length, nota: 'Lote 3', contactos: n.map(function (c, i) { return { telefono: c.telefono, nombre: (c.titulo + ' ' + c.nombre + ' ' + c.apellido).trim(), especialidad: c.especialidad, ciudad: c.ciudad, listo: i !== 3, motivo: i === 3 ? 'Ya contactado' : '' }; }) }; },
+      quitarDeListaLote: function () { return 99; },
+      enviarCorreo: function () { throw new Error('Modo demo: no manda correos'); },
+      reenviarArchivo: function () { return { estado: 'enviado', hora: new Date().toISOString() }; },
       semaforo: function () { return { calidadMeta: 'Sin avisos', estadoPlantilla: 'En revisión', tope: 250, lotes: [{ lote: 1, fecha: hace(60 * 52), enviados: 20, entregados: 19, si: 4, baja: 1, fallidos: 1, semaforo: 'Verde' }] }; },
       guardarSuscripcion: function () { return true; },
+      guardarCaptura: function (tel, d) {
+        if (!d || !d.base64) throw new Error('No llegó la imagen');
+        var h = new Date().toISOString();
+        (capturasDemo[tel] = capturasDemo[tel] || []).unshift({ hora: h, quien: 'Humberto', link: d.dataUrl || '' });
+        return { ok: true, hora: h, quien: 'Humberto', link: '' };
+      },
+      listarCapturas: function (tel) { return capturasDemo[tel] || []; },
       enviarArchivo: function (tel, d) {
         var c = buscar(tel);
         if (!(c.ventanaHasta && new Date(c.ventanaHasta) > new Date())) throw new Error('Pasaron más de 24 h: solo se puede mandar plantilla');
@@ -315,7 +341,7 @@
   window.addEventListener('hashchange', function () { cerrarHoja(true); pintar(); });
   window.matchMedia('(min-width: 900px)').addEventListener('change', function () { E.vista = ''; pintar(); });
   function seccion() { var r = ruta(); return r.indexOf('chat/') === 0 ? 'chats' : r; }
-  function totalSinLeer() { return E.chats.reduce(function (n, c) { return n + (Number(c.sinLeer) || 0); }, 0); }
+  function totalSinLeer() { var mio = enMarco() ? null : yo().id; return E.chats.reduce(function (n, c) { return n + (!mio || asesorDe(c) === mio ? (Number(c.sinLeer) || 0) : 0); }, 0); }
 
   function tabs() {
     var s = seccion(), n = totalSinLeer();
@@ -353,18 +379,87 @@
     return vistaChats('');
   }
 
+  // ---------- Marco (prospectador): perfil del doctor que llena Marco
+  var TEMP = { caliente: '🔥 Caliente', tibio: '🌤️ Tibio', frio: '❄️ Frío' };
+  function perfilMarco(c) { try { return c && c.perfil ? JSON.parse(c.perfil) : null; } catch (e) { return null; } }
+  function tempIcono(c) { var p = perfilMarco(c); return p && TEMP[p.temperatura] ? ' ' + TEMP[p.temperatura].split(' ')[0] : ''; }
+  function marcoResumen(c) {
+    var p = perfilMarco(c); if (!p || !(p.resumen || p.temperatura)) return '';
+    var datos = [p.especialidad, p.uso, p.metros, p.presupuesto, p.formaPago, p.cuando].filter(Boolean).join(' · ');
+    // Una sola línea; al picarla se abre el resumen (se recuerda abierto o cerrado).
+    return '<details class="ventana marco-resumen"' + (E.resumenAbierto ? ' open' : '') + '><summary><b>' + (TEMP[p.temperatura] || 'Marco') + '</b>' + (p.pausa ? ' · lo atiendes tú' : '') + ' · <u>' + (E.resumenAbierto ? 'ocultar' : 'ver resumen') + '</u></summary>' +
+      (p.resumen ? '<div class="mr-texto">' + esc(p.resumen) + '</div>' : '') + (datos ? '<div class="mr-datos">' + esc(datos) + '</div>' : '') + (p.cita ? '<div class="mr-texto">📅 ' + esc(p.cita) + '</div>' : '') + '</details>';
+  }
+  document.addEventListener('toggle', function (e) {
+    var d = e.target;
+    if (!d.classList || !d.classList.contains('marco-resumen')) return;
+    E.resumenAbierto = d.open;
+    var u = d.querySelector('summary u'); if (u) u.textContent = d.open ? 'ocultar' : 'ver resumen';
+  }, true);
+  function fichaMarco(c) {
+    var p = perfilMarco(c); if (!p) return '';
+    var filas = [['Interés', TEMP[p.temperatura]], ['Uso', p.uso], ['Metros', p.metros], ['Presupuesto', p.presupuesto], ['Pago', p.formaPago], ['Para cuándo', p.cuando], ['Cita', p.cita]].filter(function (d) { return d[1]; });
+    return '<span class="rotulo">Lo que sabe Marco</span><div class="ficha-datos">' + filas.map(function (d) { return '<div class="fila-dato"><span>' + d[0] + '</span><b>' + esc(d[1]) + '</b></div>'; }).join('') + '</div>' +
+      (p.resumen ? '<p class="nota">' + esc(p.resumen) + '</p>' : '') +
+      (p.pausa ? '<button class="boton-sec ancho" data-marco-retomar>Devolver chat a Marco</button>' : '');
+  }
+
+  // ---------- Perfiles: Marco (prospectador, ve todo) y cada asesor (ve solo sus doctores)
+  var ASESORES = { 'mcdiego426@gmail.com': { id: 'diego', nombre: 'Diego McGregor', corto: 'Diego' }, 'betozepro@gmail.com': { id: 'humberto', nombre: 'Humberto Zepeda', corto: 'Humberto' } };
+  var NOMBRE_ASESOR = { diego: 'Diego', humberto: 'Humberto' };
+  function yo() { return ASESORES[String(E.sesion && E.sesion.correo || '').toLowerCase()] || null; }
+  (function () { try { E.vistaPerfil = localStorage.getItem('sc_perfil') || 'marco'; } catch (e) { E.vistaPerfil = 'marco'; } })();
+  function enMarco() { return E.vistaPerfil !== 'yo' || !yo(); }
+  function asesorDe(c) { var p = perfilMarco(c); return p && p.asesor || ''; }
+  function perfilBarra() {
+    var y = yo(), m = E.marco;
+    var on = !!(m && m.auto);
+    var piloto = enMarco() ? '<button type="button" id="btnPiloto" role="switch" aria-checked="' + on + '" title="Marco contesta solo a los doctores" style="display:inline-flex;align-items:center;gap:8px;border:0;background:none;font:inherit;font-size:14px;font-weight:600;color:inherit;padding:4px 2px;cursor:pointer' + (m ? '' : ';opacity:.5') + '">✈️ Piloto' +
+      '<span style="position:relative;display:inline-block;width:44px;height:26px;border-radius:13px;background:' + (on ? '#34C759' : '#C9D1CD') + ';transition:background .2s"><span style="position:absolute;top:3px;left:' + (on ? '21px' : '3px') + ';width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .2s"></span></span></button>' : '';
+    return '<div id="perfilBarra" class="chips' + (esCompu() ? ' claros' : '') + '" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0;padding:0">' +
+      (y ? '<button type="button" class="chip' + (enMarco() ? ' activo' : '') + '" data-perfil="marco">🤖 Marco</button><button type="button" class="chip' + (enMarco() ? '' : ' activo') + '" data-perfil="yo">👤 ' + esc(y.corto || y.nombre) + '</button>' : '') +
+      piloto + '</div>';
+  }
+  function enlazarPerfil() {
+    app.querySelectorAll('[data-perfil]').forEach(function (b) { b.onclick = function () {
+      E.vistaPerfil = b.getAttribute('data-perfil'); try { localStorage.setItem('sc_perfil', E.vistaPerfil); } catch (e) {}
+      refrescarListaChats();
+    }; });
+    var bp = $('btnPiloto');
+    if (bp) bp.onclick = function () {
+      if (!E.marco || E.marcoGuardando) return;
+      var antes = E.marco.auto; E.marco.auto = !antes; E.marcoGuardando = true; refrescarListaChats();   // cambia al instante
+      api('marcoActivar', E.marco.auto).then(function (r) { E.marco.auto = r.auto; toast(r.auto ? 'Piloto automático encendido: Marco contesta solo' : 'Piloto automático apagado'); })
+        .catch(function (e) { E.marco.auto = antes; toast(e.message, 'error'); })
+        .then(function () { E.marcoGuardando = false; refrescarListaChats(); });
+    };
+  }
+  // Guarda el estado de Marco (piloto prendido o apagado) sin borrar sus sugerencias.
+  function ponerEstadoMarco(r) {
+    var antes = E.marco || {};
+    E.marco = r || {};
+    E.marco.propuestas = antes.propuestas || {};
+    E.marco.cargado = antes.cargado || 0;
+  }
+  function cargarEstadoMarco() {
+    if (E.marcoPedido || DEMO) return; E.marcoPedido = true;
+    api('marcoEstado').then(function (r) { ponerEstadoMarco(r); refrescarListaChats(); }).catch(function () { E.marcoPedido = false; });
+  }
+
   // ================================================================== CHATS
   function filaChat(c, sel) {
     var nueva = Number(c.sinLeer) > 0;
     return '<a class="fila' + (sel ? ' sel' : '') + (nueva ? ' nueva' : '') + '" href="#chat/' + esc(c.telefono) + '" data-tel="' + esc(c.telefono) + '">' + avatar(c) +
-      '<div class="fila-info"><div class="fila-arriba"><span class="nombre">' + esc(nombreDe(c)) + '</span><span class="hora">' + esc(horaCorta(c.ultimaHora)) + '</span></div>' +
+      '<div class="fila-info"><div class="fila-arriba"><span class="nombre">' + esc(nombreDe(c)) + tempIcono(c) + '</span><span class="hora">' + esc(horaCorta(c.ultimaHora)) + '</span></div>' +
       '<div class="fila-abajo"><span class="ultimo">' + esc(c.ultimoMsg) + '</span>' + (nueva ? '<span class="contador">' + Number(c.sinLeer) + '</span>' : '') + '</div>' +
-      '<span class="etapa t-' + esc(c.etapa) + '">' + esc(c.etapa) + (c.especialidad ? ' · ' + esc(c.especialidad) : '') + '</span>' +
+      '<span class="etapa t-' + esc(c.etapa) + '">' + esc(c.etapa) + (c.especialidad ? ' · ' + esc(c.especialidad) : '') + (enMarco() && asesorDe(c) ? ' · 👤 ' + esc(NOMBRE_ASESOR[asesorDe(c)] || '') : '') + '</span>' +
       (E.marco.propuestas[c.telefono] ? '<span class="marco-pill">Marco sugiere</span>' : '') + '</div></a>';
   }
   function chatsFiltrados() {
     var q = sinAcentos(E.buscaChat);
+    var mio = enMarco() ? null : yo().id;
     return E.chats.filter(function (c) {
+      if (mio && asesorDe(c) !== mio) return false;
       if (E.filtroChat === 'Sin leer' && !(Number(c.sinLeer) > 0)) return false;
       if (E.filtroChat === 'Interesados' && c.etapa !== 'Interesado') return false;
       if (q && sinAcentos(nombreDe(c) + ' ' + c.especialidad + ' ' + c.telefono).indexOf(q) === -1) return false;
@@ -379,11 +474,16 @@
     if (!E.listos.chats && !E.chats.length) return esqueletoLista(7);
     var l = chatsFiltrados();
     if (l.length) return l.map(function (c) { return filaChat(c, c.telefono === E.telSel); }).join('');
-    if (E.buscaChat || E.filtroChat !== 'Todos') return '<p class="vacio">No hay chats con ese filtro.</p>';
+    if (E.buscaChat) return '<p class="vacio">No hay chats con «' + esc(E.buscaChat) + '».<br><a href="#contactos" data-buscar-contacto style="color:var(--verde);font-weight:600">Buscarlo en Contactos →</a></p>';
+    if (E.filtroChat !== 'Todos') return '<p class="vacio">No hay chats con ese filtro.</p>';
+    if (!enMarco()) return '<p class="vacio">Todavía no tienes doctores asignados.<br>Marco te los pasa cuando agendan cita contigo.</p>';
     return '<p class="vacio">Todavía no hay chats.<br>Cuando mandes un lote o un doctor te escriba, aparecerá aquí.</p>';
   }
+  // "Buscarlo en Contactos": lleva lo que escribiste al buscador de Contactos.
+  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-buscar-contacto]')) { E.buscaContacto = E.buscaChat; E.filtroEtapa = ''; } }, true);
   function chipsChat(oscuro) {
-    var sinLeer = E.chats.filter(function (c) { return Number(c.sinLeer) > 0; }).length;
+    var mio = enMarco() ? null : yo().id;
+    var sinLeer = E.chats.filter(function (c) { return Number(c.sinLeer) > 0 && (!mio || asesorDe(c) === mio); }).length;
     return '<div class="chips' + (oscuro ? '' : ' claros') + '" id="chipsChat">' + ['Todos', 'Sin leer', 'Interesados'].map(function (f) {
       return '<button class="chip' + (E.filtroChat === f ? ' activo' : '') + '" data-filtro="' + f + '">' + f + (f === 'Sin leer' && sinLeer ? ' · ' + sinLeer : '') + '</button>';
     }).join('') + '</div>';
@@ -391,6 +491,7 @@
   function refrescarListaChats() {
     var l = $('listaChats'); if (l) l.innerHTML = listaChatsHtml();
     var ch = $('chipsChat'); if (ch) { var oscuro = !ch.classList.contains('claros'); ch.outerHTML = chipsChat(oscuro); enlazarChips(); }
+    var pb = $('perfilBarra'); if (pb) { pb.outerHTML = perfilBarra(); enlazarPerfil(); }
     var tb = app.querySelector('.tabs'); if (tb) tb.outerHTML = tabs();
     var nv = app.querySelector('.nav-escritorio'); if (nv) { var nb = document.createElement('div'); nb.innerHTML = barraEscritorio(); nv.outerHTML = nb.querySelector('.nav-escritorio').outerHTML; }
     actualizarTitulo();
@@ -405,27 +506,31 @@
     E.telSel = tel;
     // Si ya está pintada la estructura correcta, solo cambiamos lo necesario (no se reconstruye toda la pantalla).
     var clave = compu ? 'chats-compu' : (tel ? 'conv-cel' : 'chats-cel');
-    if (!compu && E.vista === 'chats-cel' && tel) { var lc = $('listaChats'); E.scrollLista = lc ? lc.scrollTop : 0; E.vengoDeLista = true; }
-    if (!compu && !tel) E.vengoDeLista = false;
+    if (!compu && E.vista === 'chats-cel' && tel) { var lc = $('listaChats'); E.scrollLista = lc ? lc.scrollTop : 0; E.vengoDeLista = true; E.vengoDeContactos = false; }
+    // Si abriste al doctor desde Contactos, "Volver" regresa a Contactos (con tu búsqueda y en el mismo lugar).
+    if (!compu && E.vista === 'contactos-cel' && tel) { var lcc = $('listaC'); E.scrollContactos = lcc ? lcc.scrollTop : 0; E.vengoDeContactos = true; E.vengoDeLista = false; }
+    if (!compu && !tel) { E.vengoDeLista = false; E.vengoDeContactos = false; }
     if (E.vista !== clave) {
       E.vista = clave;
       if (compu) {
         app.innerHTML = barraEscritorio() +
-          '<div class="marco"><section class="panel panel-lista"><div class="lista-cab"><label class="oculto" for="buscaChat">Buscar chat</label><input id="buscaChat" class="buscar borde" type="search" placeholder="Buscar chat" value="' + esc(E.buscaChat) + '">' + chipsChat(false) + '</div><div class="contenido" id="listaChats"></div></section>' +
+          '<div class="marco"><section class="panel panel-lista"><div class="lista-cab">' + perfilBarra() + '<label class="oculto" for="buscaChat">Buscar chat</label><input id="buscaChat" class="buscar borde" type="search" placeholder="Buscar chat" value="' + esc(E.buscaChat) + '">' + chipsChat(false) + '</div><div class="contenido" id="listaChats"></div></section>' +
           '<section class="panel panel-conv" id="panelConv"></section>' +
           '<aside class="panel panel-ficha" id="panelFicha"></aside></div>';
       } else if (tel) {
         app.innerHTML = '<div class="conv entra" id="panelConv"></div>';
       } else {
         app.innerHTML = '<header class="barra"><div class="barra-fila"><h1>Space Chat' + (DEMO ? ' <span class="badge demo">Demo</span>' : '') + '</h1><div class="barra-der"><button class="icono-btn" data-accion="marco" aria-label="Pedirle a Marco que revise" title="Pedirle a Marco que revise">' + ICON.marco + '</button><button class="icono-btn" data-accion="notif" aria-label="Activar notificaciones">' + ICON.campana + '</button><button class="icono-btn" data-accion="salir" aria-label="Cerrar sesión">' + ICON.salir + '</button></div></div>' +
-          '<label class="oculto" for="buscaChat">Buscar chat</label><input id="buscaChat" class="buscar" type="search" placeholder="Buscar chat" value="' + esc(E.buscaChat) + '">' + chipsChat(true) + '</header>' +
+          perfilBarra() + '<label class="oculto" for="buscaChat">Buscar chat</label><input id="buscaChat" class="buscar" type="search" placeholder="Buscar chat" value="' + esc(E.buscaChat) + '">' + chipsChat(true) + '</header>' +
           '<div class="contenido blanco" id="listaChats"></div>' + tabs();
       }
       enlazarComunes();
       var bc = $('buscaChat');
       if (bc) bc.oninput = function () { E.buscaChat = bc.value; var l = $('listaChats'); if (l) l.innerHTML = listaChatsHtml(); };
       enlazarChips();
+      enlazarPerfil();
     }
+    cargarEstadoMarco();
     var l = $('listaChats');
     if (l) {
       l.innerHTML = listaChatsHtml();
@@ -588,9 +693,23 @@
     if (!t || /^Plantilla de primer contacto$/i.test(t) || /…$/.test(t)) t = TEXTO_PLANTILLA.replace('{apellido}', (c && c.apellido) || '');
     return t;
   }
+  // ---------- Canales: WhatsApp, Instagram y Correo (cada uno con su pestaña dentro del chat)
+  function canalDe(m) { return m.tipo === 'correo' ? 'correo' : m.tipo === 'instagram' ? 'instagram' : 'wa'; }
+  function canalActual(tel) { E.canales = E.canales || {}; return E.canales[tel] || 'wa'; }
+  function igLink(h) { h = String(h || '').trim().replace(/^@/, ''); return h ? 'https://www.instagram.com/' + encodeURIComponent(h) + '/' : ''; }
+  function pestanasCanal(c, cv) {
+    var act = canalActual(c.telefono), n = { wa: 0, instagram: 0, correo: 0 };
+    ((cv && cv.mensajes) || []).forEach(function (m) { n[canalDe(m)]++; });
+    return '<div class="canales" id="canales">' + [['wa', 'WhatsApp'], ['instagram', 'Instagram'], ['correo', 'Correo']].map(function (k) {
+      return '<button type="button" class="canal c-' + k[0] + (act === k[0] ? ' activo' : '') + '" data-canal="' + k[0] + '">' + k[1] + (n[k[0]] ? ' <span class="canal-n">' + n[k[0]] + '</span>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+  function datosCorreo(m) { var a = leerArch(m.archivo); return a || {}; }
+  function leerArch(a) { if (!a) return null; if (typeof a === 'object') return a; try { return JSON.parse(a); } catch (e) { return null; } }
   function burbujas(mensajes, c) {
     var html = '', ultimoDia = '';
     mensajes.forEach(function (m, i) {
+      var mi = m._idx != null ? m._idx : i;
       var d = dia(m.hora);
       if (d !== ultimoDia) { html += '<div class="aviso-centro">' + esc(d) + '</div>'; ultimoDia = d; }
       if (m.direccion === 'salida') {
@@ -601,14 +720,27 @@
         else if (est === 'delivered') vista = '<span class="estado">' + CHECK2 + '</span>';
         else if (est === 'failed') vista = '<span class="estado fallo">No se entregó</span>';
         else vista = '<span class="estado">' + CHECK1 + '</span>';
-        html += '<div class="globo salida' + (esMedio(m) ? ' con-medio' : '') + (est === 'pendiente' ? ' pendiente' : '') + (est === 'error' ? ' con-error' : '') + '">' +
+        if (m.tipo === 'correo' || m.tipo === 'instagram') {
+          var dc = m.tipo === 'correo' ? datosCorreo(m) : {};
+          html += '<div data-m="' + mi + '" class="globo salida canal-' + m.tipo + (est === 'pendiente' ? ' pendiente' : '') + (est === 'error' ? ' con-error' : '') + '">' +
+            (m.tipo === 'correo' ? '<span class="marca">✉️ ' + esc(dc.asunto || 'Correo') + '</span><span class="txt plegado">' + esc(m.texto) + '</span>' + (String(m.texto || '').length > 280 ? '<button type="button" class="ver-plantilla">Ver correo completo</button>' : '') : '<span class="txt">' + esc(m.texto) + '</span>') +
+            '<span class="meta">' + hora(m.hora) + ' ' + (est === 'pendiente' ? vista : est === 'error' ? '' : '<span class="estado">' + CHECK1 + '</span>') + '</span></div>' +
+            (est === 'error' ? (m._reenviar ? '<button class="reintentar-msg" data-i="' + mi + '">No se envió · ' + esc(m.error || '') + ' <b>Reintentar</b></button>' : '<div class="aviso-centro">No se envió: ' + esc(m.error || '') + '</div>') : '');
+          return;
+        }
+        html += '<div data-m="' + mi + '" class="globo salida' + (esMedio(m) ? ' con-medio' : '') + (est === 'pendiente' ? ' pendiente' : '') + (est === 'error' ? ' con-error' : '') + '">' +
           (m.tipo === 'plantilla'
-            ? '<span class="marca">Plantilla · primer contacto</span><span class="txt plegado">' + esc(textoPlantilla(m, c)) + '</span><button type="button" class="ver-plantilla">Ver mensaje completo</button>'
+            ? '<span class="marca">' + (/Espero que se encuentre bien/.test(textoPlantilla(m, c)) ? 'Plantilla · primer contacto' : 'Plantilla') + '</span><span class="txt plegado">' + esc(textoPlantilla(m, c)) + '</span><button type="button" class="ver-plantilla">Ver mensaje completo</button>'
             : medioHtml(m) + (m.texto && m.tipo !== 'location' && m.tipo !== 'contacts' ? '<span class="txt">' + esc(m.texto) + '</span>' : '')) +
           '<span class="meta">' + hora(m.hora) + ' ' + vista + '</span></div>' +
-          (est === 'error' ? '<button class="reintentar-msg" data-i="' + i + '">No se envió · ' + esc(m.error || '') + ' <b>Reintentar</b></button>' : '');
+          (est === 'error' ? '<button class="reintentar-msg" data-i="' + (m._idx != null ? m._idx : i) + '">No se envió · ' + esc(m.error || '') + ' <b>Reintentar</b></button>' : '');
       } else {
-        html += '<div class="globo entrada' + (esMedio(m) ? ' con-medio' : '') + '">' + (m.tipo === 'button' || m.tipo === 'interactive' ? '<span class="marca">Tocó el botón</span>' : '') + medioHtml(m) + (m.texto && m.tipo !== 'location' && m.tipo !== 'contacts' ? '<span class="txt">' + esc(m.texto) + '</span>' : '') + '<span class="meta">' + hora(m.hora) + '</span></div>';
+        if (m.tipo === 'correo') {
+          var de = datosCorreo(m);
+          html += '<div data-m="' + mi + '" class="globo entrada canal-correo"><span class="marca">✉️ ' + esc(de.asunto || 'Correo') + '</span><span class="txt plegado">' + esc(m.texto) + '</span>' + (String(m.texto || '').length > 280 ? '<button type="button" class="ver-plantilla">Ver correo completo</button>' : '') + '<span class="meta">' + hora(m.hora) + '</span></div>';
+          return;
+        }
+        html += '<div data-m="' + mi + '" class="globo entrada' + (m.tipo === 'instagram' ? ' canal-instagram' : '') + (esMedio(m) ? ' con-medio' : '') + '">' + (m.tipo === 'button' || m.tipo === 'interactive' ? '<span class="marca">Tocó el botón</span>' : '') + medioHtml(m) + (m.texto && m.tipo !== 'location' && m.tipo !== 'contacts' ? '<span class="txt">' + esc(m.texto) + '</span>' : '') + '<span class="meta">' + hora(m.hora) + '</span></div>';
       }
     });
     return html;
@@ -628,12 +760,34 @@
     var cercaDelFinal = m ? (m.scrollHeight - m.scrollTop - m.clientHeight < 120) : true;
     var sub = [c.especialidad, c.ciudad].filter(Boolean).join(' · ') || telBonito(c.telefono);
     var resto = c.ventanaHasta ? restante(c.ventanaHasta) : null;
-    var puede = !!resto && c.etapa !== 'BAJA';
-    var aviso = c.etapa === 'BAJA'
-      ? '<div class="ventana cerrada">Pidió BAJA: no se le puede volver a escribir.</div>'
-      : resto ? '<div class="ventana">' + ICON.reloj + '<span><b>Puedes escribirle libre</b> por ' + resto + '</span></div>'
-        : (cv ? '<div class="ventana cerrada">Pasaron más de 24 h desde su último mensaje: solo se puede mandar plantilla.</div>' : '');
-    var cuerpoMsgs = cv ? (cv.mensajes.length ? burbujas(cv.mensajes, c) : '<p class="vacio">Sin mensajes todavía.</p>')
+    var canal = canalActual(tel);
+    var puede, aviso, ph;
+    if (canal === 'correo') {
+      puede = !!c.correo && c.etapa !== 'BAJA';
+      aviso = c.etapa === 'BAJA' ? '<div class="ventana cerrada">Pidió BAJA: no se le puede volver a escribir.</div>'
+        : c.correo ? '<div class="ventana v-correo"><span>✉️ Correo: <b>' + esc(c.correo) + '</b></span></div>'
+          : '<div class="ventana cerrada">Este doctor no tiene correo registrado.</div>';
+      ph = puede ? 'Escribe el correo' : (c.etapa === 'BAJA' ? 'Pidió BAJA' : 'Sin correo registrado');
+    } else if (canal === 'instagram') {
+      puede = false;
+      aviso = c.instagram
+        ? '<div class="ventana v-instagram"><span>Escríbele desde la app de Instagram con @altoespacio: <a href="' + esc(igLink(c.instagram)) + '" target="_blank" rel="noopener"><b>' + esc(c.instagram) + '</b></a>. Sus mensajes aparecerán aquí cuando conectemos Instagram.</span></div>'
+        : '<div class="ventana cerrada">Este doctor no tiene Instagram registrado.</div>';
+      ph = 'Se contesta desde Instagram';
+    } else {
+      puede = !!resto && c.etapa !== 'BAJA';
+      aviso = c.etapa === 'BAJA'
+        ? '<div class="ventana cerrada">Pidió BAJA: no se le puede volver a escribir.</div>'
+        : resto ? '<div class="ventana">' + ICON.reloj + '<span><b>Puedes escribirle libre</b> por ' + resto + '</span></div>'
+          : (cv ? (cv.mensajes.some(function (x) { return x.direccion === 'entrada' && canalDe(x) === 'wa'; })
+            ? '<div class="ventana cerrada">Pasaron más de 24 h desde su último mensaje: solo se puede mandar plantilla.</div>'
+            : '<div class="ventana cerrada">' + (cv.mensajes.some(function (x) { return canalDe(x) === 'wa'; }) ? 'Todavía no te ha contestado' : 'Todavía no le has escrito') + ': por WhatsApp solo se le puede mandar plantilla.</div>' + (puedePlantilla(c, cv) ? '<button type="button" class="boton" id="btnPlantilla" style="display:block;width:calc(100% - 16px);margin:6px 8px;height:42px;font-size:15px">📨 Mandarle la plantilla</button>' : '')) : '');
+      ph = puede ? 'Escribe un mensaje' : (c.etapa === 'BAJA' ? 'Pidió BAJA' : 'Solo con plantilla');
+    }
+    aviso += marcoResumen(c);
+    var delCanal = cv ? cv.mensajes.filter(function (x, k) { x._idx = k; return canalDe(x) === canal; }) : [];
+    var vacioTxt = canal === 'correo' ? 'Sin correos todavía.' : canal === 'instagram' ? 'Sin mensajes de Instagram todavía.' : 'Sin mensajes todavía.';
+    var cuerpoMsgs = cv ? (delCanal.length ? burbujas(delCanal, c) : '<p class="vacio">' + vacioTxt + '</p>')
       : '<div class="cargando-msgs"><span></span><span></span><span></span></div>';
 
     if (inicial || !$('formMsg')) {
@@ -643,32 +797,54 @@
         '<span class="conv-textos"><span class="conv-nombre" id="convNombre">' + esc(nombreDe(c)) + '</span><span class="conv-sub" id="convSub">' + esc(sub) + '</span></span></button>' +
         '<button class="icono-btn" id="verFicha2" aria-label="Ver ficha">' + ICON.info + '</button></header>' +
         '<div class="conv-cab-escritorio solo-escritorio"><div class="conv-cab-quien">' + avatar(c, 'chico') + '<div><div class="cab-nombre" id="cabNombre">' + esc(nombreDe(c)) + '</div><div class="nota" id="cabSub">' + esc(sub) + '</div></div></div><div class="cab-der"><button class="badge e-' + esc(c.etapa) + ' badge-btn" id="cabEtapa" title="Cambiar etapa">' + esc(c.etapa) + ' ▾</button><button class="icono-btn oscuro ficha-btn" id="verFicha3" aria-label="Ver ficha" title="Ver ficha">' + ICON.info + '</button></div></div>' +
-        '<div id="avisoVentana">' + aviso + '</div></div>' +
+        pestanasCanal(c, cv) + '<div id="avisoVentana">' + aviso + '</div></div>' +
         '<div class="mensajes" id="mensajes">' + cuerpoMsgs + '</div>' +
-        '<form class="redactar" id="formMsg" autocomplete="off"><div class="escribir">' +
-        '<button type="button" class="extra-btn solo-cel" id="btnMas" aria-label="Adjuntar"' + (puede ? '' : ' disabled') + '>' + ICON.mas + '</button>' +
-        '<label class="oculto" for="msg">Escribe un mensaje</label><textarea id="msg" rows="1" placeholder="' + (puede ? 'Escribe un mensaje' : (c.etapa === 'BAJA' ? 'Pidió BAJA' : 'Solo con plantilla')) + '"' + (puede ? '' : ' disabled') + '></textarea>' +
+        '<form class="redactar canal-' + canal + '" id="formMsg" autocomplete="off"><div class="marco-barra" style="display:flex;justify-content:flex-start;padding:0 4px 6px"><button type="button" class="boton-sec chico-btn" id="btnMarco" style="font-size:13px;padding:6px 12px"' + (puede ? '' : ' disabled') + '>✨ Sugerir respuesta (Marco)</button></div><div class="escribir">' +
+        '<button type="button" class="extra-btn" id="btnMas" aria-label="Adjuntar"' + (puede ? '' : ' disabled') + '>' + ICON.mas + '</button>' +
+        '<label class="oculto" for="msg">Escribe un mensaje</label><textarea id="msg" rows="1" placeholder="' + ph + '"' + (puede ? '' : ' disabled') + '></textarea>' +
         '<button type="button" class="extra-btn solo-cel" id="btnCamara" aria-label="Cámara"' + (puede ? '' : ' disabled') + '>' + ICON.camara + '</button>' +
-        '<button type="button" class="extra-btn micro solo-cel" id="btnMicro" aria-label="Grabar audio"' + (puede ? '' : ' disabled') + '>' + ICON.micro + '</button>' +
+        '<button type="button" class="extra-btn micro" id="btnMicro" aria-label="Grabar audio"' + (puede ? '' : ' disabled') + '>' + ICON.micro + '</button>' +
         '<button class="enviar" id="btnEnviar" aria-label="Enviar"' + (puede ? '' : ' disabled') + '>' + ICON.mandar + '</button></div></form>';
       enlazarConv();
       medirConv(panel);
-      var mm = $('mensajes'); mm.scrollTop = mm.scrollHeight;
+      var mm = $('mensajes'); mm._html = cuerpoMsgs; mm.scrollTop = mm.scrollHeight;
     } else {
       $('avisoVentana').innerHTML = aviso;
+      var cn = $('canales'); if (cn) { cn.outerHTML = pestanasCanal(c, cv); enlazarCanales(); }
+      $('formMsg').className = 'redactar canal-' + canal;
       ['convNombre', 'cabNombre'].forEach(function (id) { var x = $(id); if (x) x.textContent = nombreDe(c); });
       ['convSub', 'cabSub'].forEach(function (id) { var x = $(id); if (x) x.textContent = sub; });
       var ce = $('cabEtapa'); if (ce) { ce.className = 'badge e-' + c.etapa + ' badge-btn'; ce.textContent = c.etapa + ' ▾'; }
-      m.innerHTML = cuerpoMsgs;
-      if (cercaDelFinal) m.scrollTop = m.scrollHeight;
+      if (ponerMensajes(m, cuerpoMsgs) && cercaDelFinal) m.scrollTop = m.scrollHeight;
       var inp = $('msg'), btn = $('btnEnviar');
       inp.disabled = !puede; btn.disabled = !puede || !inp.value.trim();
-      ['btnMas', 'btnCamara', 'btnMicro'].forEach(function (id) { var x = $(id); if (x) x.disabled = !puede; });
-      inp.placeholder = puede ? 'Escribe un mensaje' : (c.etapa === 'BAJA' ? 'Pidió BAJA' : 'Solo con plantilla');
+      ['btnMas', 'btnCamara', 'btnMicro', 'btnMarco'].forEach(function (id) { var x = $(id); if (x) x.disabled = !puede; });
+      inp.placeholder = ph;
     }
+    var bpl = $('btnPlantilla'); if (bpl) bpl.onclick = function () { elegirPlantillaPara(tel); };
     enlazarReintentos();
     cargarMedios();
     pintarFicha(c);
+  }
+
+  // Cambia los mensajes en pantalla solo si hay algo distinto. Conserva lo que estabas viendo:
+  // la plantilla abierta ("Ver mensaje completo") y el audio que estés escuchando.
+  function ponerMensajes(m, html) {
+    if (m._html === html) return false;
+    var abiertas = [], sonando = [];
+    m.querySelectorAll('.globo.abierta[data-m]').forEach(function (g) { abiertas.push(g.getAttribute('data-m')); });
+    m.querySelectorAll('audio').forEach(function (a) { var g = a.closest('.globo[data-m]'); if (g && !a.paused) sonando.push([g.getAttribute('data-m'), a]); });
+    m.innerHTML = html; m._html = html;
+    abiertas.forEach(function (k) {
+      var g = m.querySelector('.globo[data-m="' + k + '"]'); if (!g) return;
+      g.classList.add('abierta');
+      var b = g.querySelector('.ver-plantilla'); if (b) { b.setAttribute('data-t', b.textContent); b.textContent = 'Ver menos'; }
+    });
+    sonando.forEach(function (x) {
+      var g = m.querySelector('.globo[data-m="' + x[0] + '"]'), nuevo = g && g.querySelector('audio, .medio.audio');
+      if (nuevo) nuevo.replaceWith(x[1]);
+    });
+    return true;
   }
 
   // En el celular, el encabezado y la barra de escribir flotan sobre los mensajes (como WhatsApp):
@@ -687,12 +863,24 @@
 
   function volverALista(ev) {
     if (ev) ev.preventDefault();
-    if (E.vengoDeLista) history.back(); else ir('chats');
+    if (E.vengoDeLista || E.vengoDeContactos) history.back(); else ir('chats');
+  }
+  function enlazarCanales() {
+    app.querySelectorAll('[data-canal]').forEach(function (b) {
+      b.onclick = function () {
+        E.canales = E.canales || {}; E.canales[E.telSel] = b.getAttribute('data-canal');
+        pintarConv(true);
+      };
+    });
   }
   function enlazarConv() {
+    enlazarCanales();
     var inp = $('msg'), btn = $('btnEnviar');
     app.querySelectorAll('.volver').forEach(function (a) { a.onclick = volverALista; });
+    // Lo que escribes se guarda por chat y por pestaña (WhatsApp / Correo), como en WhatsApp.
+    function claveBorrador() { return E.telSel + '|' + canalActual(E.telSel); }
     function ajustar() {
+      if (!inp.disabled) { E.borradores = E.borradores || {}; if (inp.value) E.borradores[claveBorrador()] = inp.value; else delete E.borradores[claveBorrador()]; }
       inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; btn.disabled = inp.disabled || !inp.value.trim();
       // Como WhatsApp: con texto se ve el botón de enviar; sin texto, cámara y micrófono.
       inp.parentNode.classList.toggle('con-texto', !!inp.value.trim());
@@ -706,7 +894,7 @@
         h.querySelectorAll('.adjuntar-op').forEach(function (b) {
           b.onclick = function () {
             var op = b.getAttribute('data-op'); cerrarHoja();
-            if (op === 'fotos') elegirArchivo('image/*', false, prepararFoto);
+            if (op === 'fotos') elegirArchivo('image/*', false, prepararFotos, true);
             else if (op === 'camara') elegirArchivo('image/*', true, prepararFoto);
             else if (op === 'documento') elegirArchivo('', false, prepararDocumento);
             else if (op === 'ubicacion') prepararUbicacion();
@@ -717,12 +905,25 @@
     };
     $('btnCamara').onclick = function () { elegirArchivo('image/*', true, prepararFoto); };
     $('btnMicro').onclick = grabarAudio;
+    // Marco (Gemini) sugiere la respuesta; tú la revisas y la mandas.
+    $('btnMarco').onclick = function () {
+      var b = $('btnMarco'), antes = b.textContent, tel = E.telSel;
+      b.disabled = true; b.textContent = 'Marco está escribiendo…';
+      api('sugerirRespuesta', tel).then(function (t) {
+        if (E.telSel !== tel) return;
+        inp.value = t || ''; ajustar(); inp.focus();
+        toast('Revisa la sugerencia antes de mandarla');
+      }).catch(function (e) { toast(e.message, 'error'); })
+        .then(function () { var x = $('btnMarco'); if (x) { x.disabled = inp.disabled; x.textContent = antes; } });
+    };
+    if (!inp.disabled) inp.value = (E.borradores || {})[claveBorrador()] || '';
     inp.oninput = ajustar; ajustar();
     inp.onkeydown = function (ev) { if (ev.key === 'Enter' && !ev.shiftKey && esCompu()) { ev.preventDefault(); $('formMsg').requestSubmit ? $('formMsg').requestSubmit() : $('formMsg').onsubmit(ev); } };
     $('formMsg').onsubmit = function (ev) {
       ev.preventDefault();
       var txt = inp.value.trim();
       if (!txt || inp.disabled) return;
+      if (canalActual(E.telSel) === 'correo') { prepararCorreo(E.telSel, txt, function () { inp.value = ''; ajustar(); }); return; }
       inp.value = ''; ajustar();
       if (esCompu()) inp.focus();
       enviar(E.telSel, txt);
@@ -744,11 +945,16 @@
   }
 
   // ---------- Mandar archivos
-  function elegirArchivo(accept, camara, alElegir) {
+  function elegirArchivo(accept, camara, alElegir, varios) {
     var inp = document.createElement('input');
     inp.type = 'file'; if (accept) inp.accept = accept; if (camara) inp.setAttribute('capture', 'environment');
+    if (varios) inp.multiple = true;
     inp.style.display = 'none';
-    inp.onchange = function () { var f = inp.files && inp.files[0]; inp.remove(); if (f) alElegir(f); };
+    inp.onchange = function () {
+      var fs = Array.prototype.slice.call(inp.files || []); inp.remove();
+      if (!fs.length) return;
+      if (varios) alElegir(fs); else alElegir(fs[0]);
+    };
     document.body.appendChild(inp); inp.click();
   }
   function leerBase64(blob) {
@@ -760,11 +966,11 @@
     });
   }
   // Las fotos se achican (máx. 1600 px) para que suban rápido.
-  function comprimirFoto(file) {
+  function comprimirFoto(file, maxLado) {
     return new Promise(function (ok, mal) {
       var url = URL.createObjectURL(file), img = new Image();
       img.onload = function () {
-        var max = 1600, k = Math.min(1, max / Math.max(img.width, img.height));
+        var max = maxLado || 1600, k = Math.min(1, max / Math.max(img.width, img.height));
         var cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
         var s = cv.toDataURL('image/jpeg', 0.82);
@@ -788,6 +994,26 @@
         var pie = h.querySelector('#pieFoto').value.trim();
         enviarMedio(tel, { tipo: 'image', texto: pie, local: f.dataUrl, archivo: { mime: f.mime, nombre: f.nombre } }, 'Tú: 📷 Foto', function () {
           return api('enviarArchivo', tel, { tipo: 'imagen', nombre: f.nombre, mime: f.mime, base64: f.base64, pie: pie });
+        });
+      });
+    }).catch(function (e) { toast(e.message, 'error'); });
+  }
+  // Varias fotos de una vez (como WhatsApp): se mandan en orden, una tras otra. El comentario va con la primera.
+  function prepararFotos(files) {
+    if (files.length === 1) return prepararFoto(files[0]);
+    var tel = E.telSel;
+    if (files.length > 10) { toast('Máximo 10 fotos a la vez: mando las primeras 10'); files = files.slice(0, 10); }
+    Promise.all(files.map(comprimirFoto)).then(function (fotos) {
+      hojaEnviar('<h2 class="hoja-titulo">Mandar ' + fotos.length + ' fotos</h2><div class="vista-fotos">' + fotos.map(function (f) { return '<img src="' + f.dataUrl + '" alt="Foto">'; }).join('') + '</div>' +
+        '<label class="oculto" for="pieFoto">Comentario</label><input id="pieFoto" class="campo" placeholder="Comentario para la primera foto (opcional)">', function (h) {
+        var pie = h.querySelector('#pieFoto').value.trim(), cola = Promise.resolve();
+        fotos.forEach(function (f, k) {
+          var p = k === 0 ? pie : '';
+          enviarMedio(tel, { tipo: 'image', texto: p, local: f.dataUrl, archivo: { mime: f.mime, nombre: f.nombre } }, 'Tú: 📷 Foto', function () {
+            var paso = cola.then(function () { return api('enviarArchivo', tel, { tipo: 'imagen', nombre: f.nombre, mime: f.mime, base64: f.base64, pie: p }); });
+            cola = paso.catch(function () {});
+            return paso;
+          });
         });
       });
     }).catch(function (e) { toast(e.message, 'error'); });
@@ -882,7 +1108,9 @@
       return '<button type="button" class="ubic-op" data-lat="' + x.lat + '" data-lng="' + x.lng + '" data-nombre="' + esc(x.nombre) + '" data-dir="' + esc(x.direccion || '') + '"><span class="ubic-ic">' + ICON.ubicacion + '</span><span class="medio-textos"><b>' + esc(x.nombre) + '</b><span>' + esc(x.direccion || (x.dist != null ? 'A ' + x.dist + ' m' : '')) + '</span></span></button>';
     }
     function pintarLugares(l, vacio) { lista.innerHTML = l.length ? l.map(filaLugar).join('') : '<p class="nota">' + vacio + '</p>'; }
+    var mandado = false;
     function mandar(lat, lng, nombre, direccion) {
+      if (mandado) return; mandado = true;
       cerrarHoja();
       enviarMedio(tel, { tipo: 'location', texto: nombre || '', archivo: { lat: lat, lng: lng, nombre: nombre || '', direccion: direccion || '' } }, 'Tú: 📍 ' + (nombre || 'Ubicación'), function () {
         return api('enviarUbicacion', tel, lat, lng, nombre || '', direccion || '');
@@ -940,6 +1168,8 @@
       if (u === 'cerrar') return cerrarHoja();
       if (u === 'recargar' || u === 'yo') { h.classList.remove('movida'); return ubicarme(); }
       if (u === 'actual') {
+        if (mandado || h._preparando) return;
+        if (movida || yo) { h._preparando = true; h.querySelector('#precUbic').textContent = 'Preparando la ubicación…'; }
         if (movida && mapa) { var c = mapa.getCenter(), la = +c.lat.toFixed(6), lo = +c.lng.toFixed(6); return direccionDe(la, lo).then(function (dir) { mandar(la, lo, '', dir); }); }
         if (!yo) return toast('Todavía no tengo tu ubicación');
         return direccionDe(yo.lat, yo.lng).then(function (dir) { mandar(yo.lat, yo.lng, '', dir); });
@@ -964,7 +1194,7 @@
   function grabarAudio() {
     var tel = E.telSel, form = $('formMsg');
     if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Tu teléfono no deja grabar audio aquí', 'error');
-    var tipos = ['audio/mp4', 'audio/ogg;codecs=opus', 'audio/aac'], mime = '';
+    var tipos = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/aac'], mime = '';
     for (var i = 0; i < tipos.length; i++) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(tipos[i])) { mime = tipos[i]; break; }
     if (!mime) return toast('Este navegador no graba en un formato que acepte WhatsApp', 'error');
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
@@ -975,7 +1205,7 @@
       var reloj = setInterval(function () { var s = Math.floor((Date.now() - inicio) / 1000); barra.querySelector('.grab-tiempo').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }, 500);
       rec.ondataavailable = function (e) { if (e.data && e.data.size) partes.push(e.data); };
       rec.onstop = function () {
-        clearInterval(reloj); stream.getTracks().forEach(function (t) { t.stop(); }); barra.remove();
+        clearInterval(reloj); window.removeEventListener('hashchange', alSalir); stream.getTracks().forEach(function (t) { t.stop(); }); barra.remove();
         if (cancelado || !partes.length) return;
         var blob = new Blob(partes, { type: mime.split(';')[0] });
         var nombre = 'audio' + (mime.indexOf('ogg') > -1 ? '.ogg' : '.m4a');
@@ -985,6 +1215,9 @@
           });
         });
       };
+      // Si sales del chat mientras grabas, se cancela y se apaga el micrófono.
+      var alSalir = function () { if (rec.state !== 'inactive') { cancelado = true; rec.stop(); } };
+      window.addEventListener('hashchange', alSalir, { once: true });
       barra.querySelector('[data-g="cancelar"]').onclick = function () { cancelado = true; rec.stop(); };
       barra.querySelector('[data-g="enviar"]').onclick = function () { rec.stop(); };
       rec.start();
@@ -1014,6 +1247,40 @@
   }
 
   /** Manda un texto: aparece al instante con relojito; luego palomita o "Reintentar". */
+  function asuntoSugerido(tel, c) {
+    var cv = E.convs[tel], ult = null;
+    ((cv && cv.mensajes) || []).forEach(function (m) { if (m.tipo === 'correo') ult = m; });
+    var a = ult ? (datosCorreo(ult).asunto || '') : '';
+    if (a) return /^re:/i.test(a) ? a : 'Re: ' + a;
+    return 'Consultorios en Médica Country' + (c && c.apellido ? ' – ' + (c.titulo || 'Dr(a).') + ' ' + c.apellido : '');
+  }
+  function prepararCorreo(tel, txt, listo) {
+    var c = contactoDe(tel); if (!c || !c.correo) return;
+    hojaEnviar('<h2 class="hoja-titulo">Mandar correo</h2><p class="nota">Para: <b>' + esc(c.correo) + '</b> · sale de altoespacio@outlook.com</p>' +
+      '<label class="rotulo" for="asuntoCorreo">Asunto</label><input id="asuntoCorreo" class="campo" value="' + esc(asuntoSugerido(tel, c)) + '">' +
+      '<label class="rotulo" for="cuerpoCorreo">Mensaje</label><textarea id="cuerpoCorreo" class="notas" style="min-height:180px">' + esc(txt) + '</textarea>', function (h) {
+      var asunto = h.querySelector('#asuntoCorreo').value.trim(), cuerpo = h.querySelector('#cuerpoCorreo').value.trim();
+      if (!asunto || !cuerpo) { toast('Pon asunto y mensaje', 'error'); return false; }
+      if (listo) listo();
+      var cv = E.convs[tel] || (E.convs[tel] = { contacto: c, mensajes: [], ventanaAbierta: false, _t: Date.now() });
+      var m = { direccion: 'salida', tipo: 'correo', texto: cuerpo, archivo: { asunto: asunto, para: c.correo }, estado: 'pendiente', hora: new Date().toISOString(), _tmp: true };
+      cv.mensajes.push(m);
+      moverArriba(tel, 'Tú: ✉️ ' + asunto, m.hora);
+      pintarConv(false);
+      m._reenviar = function () {
+        api('enviarCorreo', tel, asunto, cuerpo).then(function (r) {
+          m.estado = 'enviado'; if (r && r.hora) m.hora = r.hora;
+          if (E.telSel === tel) pintarConv(false);
+          guardarCache(); toast('Correo enviado');
+          setTimeout(sincronizar, 1500);
+        }).catch(function (e) {
+          m.estado = 'error'; m.error = e.message;
+          if (E.telSel === tel) pintarConv(false); else toast('No se envió el correo: ' + e.message, 'error');
+        });
+      };
+      m._reenviar();
+    });
+  }
   function enviar(tel, txt) {
     var cv = E.convs[tel] || (E.convs[tel] = { contacto: contactoDe(tel), mensajes: [], ventanaAbierta: true, _t: Date.now() });
     var m = { direccion: 'salida', tipo: 'texto', texto: txt, estado: 'pendiente', hora: new Date().toISOString(), _tmp: true };
@@ -1031,6 +1298,58 @@
       if (E.telSel === tel) pintarConv(false); else toast('No se envió: ' + e.message, 'error');
     });
   }
+  // ---------- Plantilla a UN solo doctor desde su chat (solo a quien nunca se le ha escrito).
+  function puedePlantilla(c, cv) {
+    if (!c || !cv || c.etapa !== 'Nuevo' || c.lote || String(c.tipo || '') === 'Clínica') return false;
+    return !cv.mensajes.some(function (x) { return canalDe(x) === 'wa'; });
+  }
+  function textoPlantillaPara(p, c) {
+    var ap = String(c.apellido || c.nombre || '').trim();
+    var v = /Dr\(a\)\.?\s*\{\{/.test(p.cuerpo) ? ap : ((String(c.titulo || '').trim() || 'Dr(a).') + ' ' + ap).trim();
+    return p.cuerpo.replace(/\{\{\s*[\w]+\s*\}\}/, v);
+  }
+  function elegirPlantillaPara(tel) {
+    var c = contactoDe(tel); if (!c) return;
+    abrirHoja('<h2 class="hoja-titulo">Mandar plantilla</h2><p class="hoja-texto">Cargando plantillas…</p>');
+    (E.plantillas && E.plantillas.length ? Promise.resolve(E.plantillas) : api('plantillasAprobadas')).then(function (l) {
+      l = l || []; E.plantillas = l;
+      var h = $('hoja') && $('hoja').querySelector('.hoja'); if (!h) return;
+      if (!l.length) { h.innerHTML = '<div class="hoja-asa"></div><h2 class="hoja-titulo">No hay plantillas aprobadas</h2><p class="hoja-texto">Cuando Meta apruebe una, aparece aquí.</p>'; return; }
+      var sel = 0;
+      function nombrePl(p) { var n = String(p.nombre || '').replace(/_/g, ' '); return n.charAt(0).toUpperCase() + n.slice(1); }
+      function dibujarHoja() {
+        h.innerHTML = '<div class="hoja-asa"></div><h2 class="hoja-titulo">Plantilla para ' + esc(nombreDe(c)) + '</h2>' +
+          (l.length > 1 ? '<div class="chips claros" style="margin-bottom:10px">' + l.map(function (p, i) { return '<button type="button" class="chip' + (i === sel ? ' activo' : '') + '" data-pl="' + i + '">' + esc(nombrePl(p)) + '</button>'; }).join('') + '</div>' : '') +
+          '<div class="globo salida" style="max-width:100%;margin:0 0 8px;max-height:40vh;overflow:auto"><span style="white-space:pre-wrap;font-size:14px">' + esc(textoPlantillaPara(l[sel], c)) + '</span></div>' +
+          '<p class="nota">Cuesta como $0.85 y cuenta para el tope del día. No se puede deshacer.</p>' +
+          '<div class="hoja-botones"><button class="boton-sec" data-r="no">Cancelar</button><button class="boton" data-r="si">Mandar</button></div>';
+        h.querySelectorAll('[data-pl]').forEach(function (b) { b.onclick = function () { sel = Number(b.getAttribute('data-pl')); dibujarHoja(); }; });
+        h.querySelector('[data-r="no"]').onclick = function () { cerrarHoja(); };
+        h.querySelector('[data-r="si"]').onclick = function () { var p = l[sel]; cerrarHoja(); mandarPlantillaA(tel, p, textoPlantillaPara(p, c)); };
+      }
+      dibujarHoja();
+    }).catch(function (e) { cerrarHoja(); toast(e.message, 'error'); });
+  }
+  function mandarPlantillaA(tel, p, txt) {
+    var cv = E.convs[tel] || (E.convs[tel] = { contacto: contactoDe(tel), mensajes: [], ventanaAbierta: false, _t: Date.now() });
+    var m = { direccion: 'salida', tipo: 'plantilla', texto: txt, estado: 'pendiente', hora: new Date().toISOString(), _tmp: true };
+    m._reenviar = function () {
+      api('enviarPlantillaA', tel, p.nombre, p.idioma).then(function (r) {
+        m.estado = 'enviado'; if (r && r.hora) m.hora = r.hora; if (r && r.texto) m.texto = r.texto;
+        toast('Plantilla enviada');
+        aplicarEtapa(tel, 'Contactado');
+        guardarCache();
+        setTimeout(sincronizar, 1500);
+      }).catch(function (e) {
+        m.estado = 'error'; m.error = e.message.replace(/^Meta: /, '');
+        if (E.telSel === tel) pintarConv(false); else toast('No se envió la plantilla: ' + e.message, 'error');
+      });
+    };
+    cv.mensajes.push(m);
+    moverArriba(tel, 'Tú: Plantilla', m.hora);
+    pintarConv(false);
+    m._reenviar();
+  }
   function moverArriba(tel, ultimo, horaIso) {
     var i = -1;
     for (var k = 0; k < E.chats.length; k++) if (E.chats[k].telefono === tel) i = k;
@@ -1043,11 +1362,17 @@
 
   // ---------- Ficha del doctor (en compu a la derecha; en celular como hoja que sube)
   function fichaHtml(c) {
-    var datos = [['Etapa', c.etapa], ['Especialidad', c.especialidad || '—'], ['Ciudad', c.ciudad || '—'], ['Teléfono', telBonito(c.telefono)], ['Lote', c.lote || '—']];
+    var datos = [['Etapa', c.etapa], ['Especialidad', c.especialidad || '—'], ['Ciudad', c.ciudad || '—'], ['Teléfono', telBonito(c.telefono)], ['Correo', c.correo ? { href: 'mailto:' + c.correo, txt: c.correo } : '—'], ['Instagram', c.instagram ? { href: igLink(c.instagram), txt: c.instagram } : '—'], ['Lote', c.lote || '—']];
     return '<div class="ficha-cab">' + avatar(c, 'grande') + '<div class="ficha-nombre">' + esc(nombreDe(c)) + '</div></div>' +
-      '<div class="ficha-datos">' + datos.map(function (d) { return '<div class="fila-dato"><span>' + d[0] + '</span><b>' + esc(d[1]) + '</b></div>'; }).join('') + '</div>' +
+      '<div class="ficha-datos">' + datos.map(function (d) { var v = d[1] && d[1].href ? '<a href="' + esc(d[1].href) + '" target="_blank" rel="noopener">' + esc(d[1].txt) + '</a>' : esc(d[1]); return '<div class="fila-dato"><span>' + d[0] + '</span><b>' + v + '</b></div>'; }).join('') + '</div>' +
       '<a class="boton-sec ancho" href="https://wa.me/' + esc(c.telefono) + '" target="_blank" rel="noopener">Abrir en WhatsApp</a>' +
+      '<span class="rotulo">Conversación de seguimiento</span>' +
+      '<p class="nota" style="margin:0 0 8px">Sube aquí los screenshots de tu WhatsApp con este doctor. Quedan guardados para revisar el status.</p>' +
+      '<button type="button" class="boton ancho" data-subir-captura>📷 Subir conversación</button>' +
+      '<div class="ficha-datos" id="listaCapturas" style="margin-top:8px"><div class="fila-dato"><span>Cargando…</span><b></b></div></div>' +
+      '<span class="rotulo">Asesor</span><div class="chips claros" style="margin-bottom:10px;flex-shrink:0;flex-wrap:wrap;min-height:34px">' + [['diego', 'Diego'], ['humberto', 'Humberto'], ['', 'Sin asignar']].map(function (a) { return '<button type="button" class="chip' + (asesorDe(c) === a[0] ? ' activo' : '') + '" data-asignar="' + a[0] + '">' + a[1] + '</button>'; }).join('') + '</div>' +
       marcoFichaHtml(c) +
+      fichaMarco(c) +
       '<label class="rotulo" for="notas">Notas</label><textarea id="notas" class="notas" placeholder="Ej. busca consultorio con vista, piso alto">' + esc(c.notas) + '</textarea>' +
       '<span class="nota" id="estadoNotas"></span>' +
       '<button class="boton-sec ancho" data-cambiar-etapa>Cambiar etapa</button>' +
@@ -1064,9 +1389,61 @@
       }, 900);
     };
     raiz.querySelector('[data-cambiar-etapa]').onclick = function () { elegirEtapa(c); };
+    enlazarCapturas(raiz, c);
     enlazarMarco(raiz, c);
     var b = raiz.querySelector('[data-baja]');
     if (b) b.onclick = function () { pedirBaja(c); };
+    raiz.querySelectorAll('[data-asignar]').forEach(function (b) { b.onclick = function () {
+      var id = b.getAttribute('data-asignar');
+      api('asignarAsesor', c.telefono, id).then(function (nc) {
+        c.perfil = nc.perfil;
+        raiz.querySelectorAll('[data-asignar]').forEach(function (x) { x.classList.toggle('activo', x.getAttribute('data-asignar') === id); });
+        toast(id ? 'Asignado a ' + NOMBRE_ASESOR[id] : 'Sin asesor'); refrescarListaChats();
+      }).catch(function (e) { toast(e.message, 'error'); });
+    }; });
+    var mr = raiz.querySelector('[data-marco-retomar]');
+    if (mr) mr.onclick = function () {
+      mr.disabled = true;
+      api('marcoRetomar', c.telefono).then(function (nc) { c.perfil = nc.perfil; mr.remove(); toast('Marco vuelve a atender este chat'); pintarConv(false); })
+        .catch(function (e) { toast(e.message, 'error'); mr.disabled = false; });
+    };
+  }
+  // ---------- Capturas de la conversación de seguimiento (WhatsApp Business del asesor, 30 nov)
+  function pintarCapturas(raiz, lista) {
+    var cont = raiz.querySelector('#listaCapturas'); if (!cont) return;
+    if (!lista.length) { cont.innerHTML = '<div class="fila-dato"><span>Todavía no hay capturas</span><b></b></div>'; return; }
+    cont.innerHTML = lista.map(function (x) {
+      var d = new Date(x.hora), cuando = d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) + ' · ' + hora(x.hora);
+      var ver = x.link && /^https:\/\//.test(x.link) ? '<a href="' + esc(x.link) + '" target="_blank" rel="noopener">Ver</a>' : '✓';
+      return '<div class="fila-dato"><span>' + esc(cuando) + ' · ' + esc(x.quien || '') + '</span><b>' + ver + '</b></div>';
+    }).join('');
+  }
+  function cargarCapturas(raiz, c) {
+    api('listarCapturas', c.telefono).then(function (l) { pintarCapturas(raiz, l || []); })
+      .catch(function () { var cont = raiz.querySelector('#listaCapturas'); if (cont) cont.innerHTML = '<div class="fila-dato"><span>No se pudieron cargar</span><b></b></div>'; });
+  }
+  function enlazarCapturas(raiz, c) {
+    var b = raiz.querySelector('[data-subir-captura]'); if (!b) return;
+    cargarCapturas(raiz, c);
+    b.onclick = function () {
+      elegirArchivo('image/*', false, function (fs) {
+        fs = fs.slice(0, 10);
+        var total = fs.length, hechas = 0, fallas = 0, txt = b.textContent;
+        b.disabled = true; b.textContent = 'Subiendo 0 de ' + total + '…';
+        fs.reduce(function (p, f) {
+          return p.then(function () {
+            return comprimirFoto(f, 2400).then(function (x) {
+              return api('guardarCaptura', c.telefono, { base64: x.base64, mime: x.mime, nombre: 'captura.jpg', dataUrl: DEMO ? x.dataUrl : undefined });
+            }).then(function () { hechas++; }, function () { fallas++; })
+              .then(function () { b.textContent = 'Subiendo ' + (hechas + fallas) + ' de ' + total + '…'; });
+          });
+        }, Promise.resolve()).then(function () {
+          b.disabled = false; b.textContent = txt;
+          toast(fallas ? hechas + ' guardadas, ' + fallas + ' no se pudieron subir' : (hechas === 1 ? 'Captura guardada ✓' : hechas + ' capturas guardadas ✓'), fallas ? 'error' : '');
+          cargarCapturas(raiz, c);
+        });
+      }, true);
+    };
   }
   function pintarFicha(c) {
     var f = $('panelFicha'); if (!f || !c) return;
@@ -1230,7 +1607,9 @@
       bc.oninput = function () { clearTimeout(t); t = setTimeout(function () { E.buscaContacto = bc.value; pintarListaContactos(true); }, 120); };
       $('archivo').onchange = importarArchivo;
     }
-    pintarListaContactos(true);
+    var volviendo = E.vengoDeContactos; E.vengoDeContactos = false;
+    pintarListaContactos(!volviendo);
+    if (volviendo) { var lcv = $('listaC'); if (lcv) lcv.scrollTop = E.scrollContactos || 0; }
     api('listarContactos').then(function (l) {
       var cambio = firma(l) !== firma(E.contactos);
       E.contactos = l; E.listos.contactos = true;
@@ -1283,39 +1662,158 @@
   // ================================================================== CAMPAÑAS
   function vistaCampanas() {
     E.telSel = ''; E.vista = 'campanas';
-    function cargar() { api('vistaPreviaLote', E.lote).then(function (p) { E.previa = p; dibujar(); }).catch(function (e) { toast(e.message, 'error'); }); }
+    if (!E.fuente) E.fuente = 'lista';
+    var DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+    function cuando(iso) {
+      var d = new Date(iso), h = d.getHours(), m = ('0' + d.getMinutes()).slice(-2);
+      return DIAS[d.getDay()] + ' ' + d.getDate() + ' a las ' + ((h % 12) || 12) + ':' + m + (h < 12 ? ' a. m.' : ' p. m.');
+    }
+    function bonito(n) { n = String(n || '').replace(/_/g, ' '); return n.charAt(0).toUpperCase() + n.slice(1); }
+    function formato(t) { return esc(t).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/_([^_\n]+)_/g, '<i>$1</i>'); }
+    function ejemploTexto(pl) { return pl.cuerpo.replace(/\{\{\s*[\w]+\s*\}\}/, /Dr\(a\)\.?\s*\{\{/.test(pl.cuerpo) ? 'Gutiérrez' : 'Dr. Gutiérrez'); }
+    function opciones() {
+      var partes = (E.plantillaSel || '').split('|');
+      return { plantilla: partes[0] || '', idioma: partes[1] || '', fuente: E.fuente };
+    }
+    function plantillaActual() {
+      var o = opciones();
+      return (E.plantillas || []).filter(function (t) { return t.nombre === o.plantilla && t.idioma === o.idioma; })[0] || null;
+    }
+    function cargarPlantillas() {
+      if (E.plantillas) return cargar();
+      api('plantillasAprobadas').then(function (l) {
+        E.plantillas = l || [];
+        if (!E.plantillaSel && E.plantillas.length) E.plantillaSel = E.plantillas[0].nombre + '|' + E.plantillas[0].idioma;
+        dibujar(); cargar();
+      }).catch(function (e) { E.plantillas = []; dibujar(); toast(e.message, 'error'); });
+    }
+    function cargar() {
+      if (!E.plantillas || !E.plantillas.length) return;
+      api('vistaPreviaLote', E.lote, opciones()).then(function (p) {
+        E.previa = p;
+        if (p.disponibles != null && E.lote > p.disponibles && p.disponibles > 0) { E.lote = p.disponibles; return cargar(); }
+        dibujar();
+      }).catch(function (e) { toast(e.message, 'error'); });
+    }
+    function resultadosTexto(r) {
+      if (!r || !r.enviados) return '<span class="nota">Nueva · todavía sin envíos</span>';
+      var pct = Math.round(r.interesados * 100 / r.enviados);
+      return '<span class="nota">' + r.enviados + ' enviados · <b style="color:var(--verde)">' + r.interesados + ' interesados (' + pct + ' %)</b>' + (r.baja ? ' · ' + r.baja + ' baja' : '') + '</span>';
+    }
+    function tarjetaPlantilla(t) {
+      var v = t.nombre + '|' + t.idioma, sel = v === E.plantillaSel;
+      var corto = ejemploTexto(t); if (corto.length > 170) corto = corto.slice(0, 170).replace(/\s+\S*$/, '').replace(/[.,;:*]+$/, '') + '…';
+      if ((corto.match(/\*/g) || []).length % 2) corto = corto.replace(/\*(?=[^*]*$)/, ''); // que no quede un asterisco suelto
+      return '<button type="button" class="tarjeta" data-plantilla="' + esc(v) + '" style="text-align:left;cursor:pointer;border:2px solid ' + (sel ? 'var(--verde)' : 'transparent') + '">' +
+        '<div class="fila-dato"><b>' + (sel ? '● ' : '○ ') + esc(bonito(t.nombre)) + '</b>' + (t.encabezado === 'IMAGE' ? '<span class="nota">con imagen</span>' : '') + '</div>' +
+        '<div class="globo salida" style="max-width:100%;align-self:stretch;margin:0"><span style="white-space:pre-wrap;font-size:14px">' + formato(corto) + '</span></div>' +
+        (t.botones.length ? '<span class="nota">Botones: ' + t.botones.map(esc).join(' · ') + '</span>' : '') +
+        resultadosTexto(t.resultados) + '</button>';
+    }
+    function opcionFuente(id, titulo, sub, extra) {
+      var sel = E.fuente === id;
+      return '<button type="button" class="tarjeta" data-fuente="' + id + '" style="text-align:left;cursor:pointer;border:2px solid ' + (sel ? 'var(--verde)' : 'transparent') + '">' +
+        '<b>' + (sel ? '● ' : '○ ') + titulo + '</b><span class="nota">' + sub + '</span>' + (extra || '') + '</button>';
+    }
     function dibujar() {
       if (seccion() !== 'campanas') return;
-      var p = E.previa || {}, cargando = !E.previa;
-      var ej = p.ejemplo;
-      var bloqueo = p.bloqueadoHasta && new Date(p.bloqueadoHasta) > new Date() ? restante(p.bloqueadoHasta) : null;
-      var activa = !p.estadoPlantilla || /APPROVED|Activa/i.test(p.estadoPlantilla);
-      var puede = !cargando && p.cuantos > 0 && !bloqueo && p.semaforo !== 'Rojo' && activa;
-      var motivo = cargando ? 'Revisando…' : !activa ? 'La plantilla todavía no está aprobada por Meta.' : bloqueo ? 'El siguiente lote se habilita en ' + bloqueo + '.' : p.semaforo === 'Rojo' ? 'Semáforo en rojo: no se puede mandar.' : !p.cuantos ? 'No hay contactos nuevos para mandar.' : 'Después de mandar, el siguiente lote se habilita en 48 h y según el semáforo.';
-      var cuerpo =
-        '<section class="tarjeta"><span class="rotulo">Plantilla</span><div class="fila-dato"><b>Primer contacto Médica Country</b><span class="badge ' + (activa ? 'e-Interesado' : 'e-Cita') + '">' + (cargando ? '…' : activa ? 'Aprobada' : esc(estadoPlantilla(p.estadoPlantilla))) + '</span></div><span class="nota">Imagen + texto · botones Sí / No me interesa</span></section>' +
-        '<section class="tarjeta"><span class="rotulo">A quién</span><div class="fila-dato"><span>Contactos nuevos</span><div class="contador-lote"><button class="redondo" data-lote="-1" aria-label="Menos">−</button><b class="num-lote">' + E.lote + '</b><button class="redondo" data-lote="1" aria-label="Más">+</button></div></div><span class="nota">' + (p.disponibles != null ? p.disponibles + ' contactos nuevos disponibles' : '&nbsp;') + '</span></section>' +
-        '<section class="tarjeta grid3"><div class="dato"><span>Tope hoy</span><b>' + ((p.enviadosHoy || 0) + (p.cuantos || 0)) + ' / ' + (p.tope || 250) + '</b></div><div class="dato"><span>Costo aprox.</span><b>$' + (p.costoAprox || 0) + '</b></div><div class="dato"><span>Excluidos</span><b>' + (p.excluidosBaja || 0) + ' BAJA</b></div></section>' +
-        '<section class="previa"><span class="rotulo">Vista previa</span><div class="globo salida" style="max-width:92%"><div class="img-previa"><span>MÉDICA COUNTRY</span><small>Imagen de la torre</small></div><span>Dr(a). <b>' + esc(ej ? ej.apellido : 'Apellido') + '</b>: Espero que se encuentre bien. Le escribo en nombre de Alto Espacio…</span></div></section>' +
-        '<p class="nota">' + esc(motivo) + '</p>' +
-        '<button class="boton" id="mandar"' + (puede ? '' : ' disabled') + '>Mandar lote de ' + (p.cuantos != null ? p.cuantos : E.lote) + '</button>';
+      var p = E.previa || {}, pl = plantillaActual();
+      var cargando = !E.plantillas || (E.plantillas.length && !E.previa);
+      var bloqueo = p.bloqueadoHasta && new Date(p.bloqueadoHasta) > new Date();
+      var hora = new Date().getHours(), buenaHora = hora >= 9 && hora < 13;
+      var lista = p.lista;
+      var aviso = '';
+      if (bloqueo) aviso = '<section class="tarjeta" style="background:#FFF6E0"><b>⏳ Todavía no se puede mandar otro lote</b><span class="nota">Para cuidar tu número, entre lotes esperamos 48 h. Podrás mandar el ' + esc(cuando(p.bloqueadoHasta)) + '. Mientras, puedes preparar todo.</span></section>';
+      else if (p.semaforo === 'Rojo') aviso = '<section class="tarjeta" style="background:#FDE8E6"><b>🛑 Semáforo en rojo</b><span class="nota">Hubo varias bajas en el último lote. Revisa el Semáforo antes de mandar más.</span></section>';
+      else if (!buenaHora) aviso = '<section class="tarjeta" style="background:#EEF2F0"><b>🕘 Tip</b><span class="nota">Los médicos contestan más entre 9 a. m. y 1 p. m., antes y entre consultas.</span></section>';
+      var paso1 = '<h2 style="font-size:17px;margin:6px 2px 0">1 · ¿Qué mensaje?</h2>' +
+        (!E.plantillas ? '<section class="tarjeta"><span class="nota">Buscando tus plantillas aprobadas en Meta…</span></section>'
+          : !E.plantillas.length ? '<section class="tarjeta"><b>No hay plantillas aprobadas</b><span class="nota">Cuando Meta apruebe una, aparece aquí sola.</span></section>'
+          : E.plantillas.map(tarjetaPlantilla).join(''));
+      var paso2 = '<h2 style="font-size:17px;margin:10px 2px 0">2 · ¿A quién?</h2>' +
+        (lista && lista.total ? opcionFuente('lista', 'Lista recomendada', esc(lista.nota || (lista.total + ' médicos revisados')) + ' · sin repetidos', E.fuente === 'lista' ? '<span class="nota" style="color:var(--verde);font-weight:600;text-decoration:underline" data-verlista="1">Ver y editar la lista →</span>' : '') : '') +
+        opcionFuente('nuevos', 'Siguientes de la hoja', 'Los primeros contactos "Nuevo" en el orden de la hoja') +
+        '<section class="tarjeta"><div class="fila-dato"><span>¿A cuántos?</span><div class="contador-lote"><button class="redondo" data-lote="-1" aria-label="Menos">−</button><b class="num-lote">' + E.lote + '</b><button class="redondo" data-lote="1" aria-label="Más">+</button></div></div>' +
+          '<div class="chips claros">' + [20, 50, 100].map(function (n) { return '<button type="button" class="chip' + (E.lote === n ? ' activo' : '') + '" data-cuantos="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
+          '<span class="nota">' + (p.disponibles != null ? p.disponibles + ' disponibles · ' + (p.excluidosBaja || 0) + ' con BAJA nunca reciben' : '&nbsp;') + '</span></section>';
+      var ej = p.ejemplo, quien = ej ? ((ej.titulo || '') + ' ' + (ej.nombre || '') + ' ' + (ej.apellido || '')).trim() : '';
+      var paso3 = '<h2 style="font-size:17px;margin:10px 2px 0">3 · Revisa y manda</h2>' +
+        '<section class="previa"><span class="rotulo">Así le llega' + (quien ? ' a ' + esc(quien) : '') + '</span><div class="globo salida" style="max-width:92%">' +
+          (pl && pl.encabezado === 'IMAGE' ? '<div class="img-previa"><span>MÉDICA COUNTRY</span><small>Imagen de la torre</small></div>' : '') +
+          '<span style="white-space:pre-wrap">' + formato(p.textoEjemplo || (pl ? ejemploTexto(pl) : '')) + '</span></div>' +
+          (pl && pl.botones.length ? '<div style="display:flex;flex-direction:column;gap:4px;max-width:92%;align-self:flex-end;width:100%">' + pl.botones.map(function (b) { return '<div class="globo salida" style="max-width:100%;margin:0;text-align:center;color:#1E88E5;font-weight:500">' + esc(b) + '</div>'; }).join('') + '</div>' : '') +
+        '</section>' +
+        '<section class="tarjeta grid3"><div class="dato"><span>Para</span><b>' + (p.cuantos || 0) + ' médicos</b></div><div class="dato"><span>Costo aprox.</span><b>$' + (p.costoAprox || 0) + '</b></div><div class="dato"><span>Hoy</span><b>' + ((p.enviadosHoy || 0) + (p.cuantos || 0)) + ' / ' + (p.tope || 250) + '</b></div></section>';
+      var puede = !cargando && pl && p.cuantos > 0 && !bloqueo && p.semaforo !== 'Rojo';
+      var botones = '<button class="boton-sec" id="prueba"' + (pl ? '' : ' disabled') + ' style="width:100%;height:46px">📱 Mandarme una prueba</button>' +
+        '<button class="boton" id="mandar"' + (puede ? '' : ' disabled') + '>' + (cargando ? 'Revisando…' : bloqueo ? 'Disponible el ' + esc(cuando(p.bloqueadoHasta)) : !p.cuantos ? 'No hay a quién mandar' : 'Mandar a ' + p.cuantos + ' médicos') + '</button>';
+      var cuerpo = aviso + paso1 + paso2 + paso3 + botones + '<div style="height:90px"></div>';
+      var mismaVista = !!app.querySelector('[data-plantilla], [data-fuente]');
+      var yPrev = mismaVista ? ((app.querySelector('.contenido') || {}).scrollTop || 0) : 0;
       if (esCompu()) app.innerHTML = barraEscritorio() + '<div class="contenido"><div class="pagina angosta"><h1>Nuevo lote</h1>' + cuerpo + '</div></div>';
       else app.innerHTML = '<header class="barra"><h1>Nuevo lote</h1></header><div class="contenido"><div class="pagina">' + cuerpo + '</div></div>' + tabs();
+      var contNuevo = app.querySelector('.contenido'); if (contNuevo && yPrev) contNuevo.scrollTop = yPrev;
       enlazarComunes();
+      app.querySelectorAll('[data-plantilla]').forEach(function (b) {
+        b.onclick = function () { E.plantillaSel = b.getAttribute('data-plantilla'); E.previa = null; dibujar(); cargar(); };
+      });
+      app.querySelectorAll('[data-fuente]').forEach(function (b) {
+        b.onclick = function (ev) { if (ev.target.getAttribute('data-verlista')) return verLista(); E.fuente = b.getAttribute('data-fuente'); E.previa = null; dibujar(); cargar(); };
+      });
+      app.querySelectorAll('[data-cuantos]').forEach(function (b) {
+        b.onclick = function () { E.lote = Number(b.getAttribute('data-cuantos')); E.previa = null; dibujar(); cargar(); };
+      });
       app.querySelectorAll('[data-lote]').forEach(function (b) {
         b.onclick = function () { E.lote = Math.max(1, Math.min(250, E.lote + Number(b.getAttribute('data-lote')) * (E.lote >= 50 ? 10 : 5))); app.querySelector('.num-lote').textContent = E.lote; clearTimeout(cargar._t); cargar._t = setTimeout(cargar, 350); };
       });
+      $('prueba').onclick = function () {
+        var o = opciones(), btn = $('prueba'); btn.disabled = true; btn.textContent = 'Mandando prueba…';
+        api('mandarmePrueba', o.plantilla, o.idioma).then(function (r) { toast('Prueba enviada a tu WhatsApp (' + r.tel + ')'); })
+          .catch(function (e) { toast(e.message, 'error'); })
+          .then(function () { btn.disabled = false; btn.textContent = '📱 Mandarme una prueba'; });
+      };
       $('mandar').onclick = function () {
-        confirmar('¿Mandar el lote?', 'Se manda la plantilla a ' + p.cuantos + ' contactos. Costo aproximado $' + p.costoAprox + '. Esto no se puede deshacer.', 'Mandar lote').then(function (si) {
+        var o = opciones();
+        confirmar('¿Mandar a ' + p.cuantos + ' médicos?',
+          'Mensaje: ' + bonito(o.plantilla) + '\nA quién: ' + (o.fuente === 'lista' ? 'lista recomendada' : 'siguientes de la hoja') + '\nCosto aproximado: $' + p.costoAprox + '\n\nNo se puede deshacer. El siguiente lote se habilita en 48 h.', 'Sí, mandar').then(function (si) {
           if (!si) return;
-          var btn = $('mandar'); btn.disabled = true; btn.textContent = 'Mandando…';
-          api('mandarLote', E.lote, {}).then(function (r) { toast('Lote ' + r.lote + ': ' + r.enviados + ' enviados'); ir('semaforo'); })
-            .catch(function (e) { toast(e.message, 'error'); btn.disabled = false; btn.textContent = 'Mandar lote'; });
+          var btn = $('mandar'); btn.disabled = true; btn.textContent = 'Mandando… no cierres la app (≈' + Math.max(1, Math.round(p.cuantos * 0.7 / 60)) + ' min)';
+          api('mandarLote', E.lote, o).then(function (r) {
+            toast('✅ Lote ' + r.lote + ': ' + r.enviados + ' enviados' + (r.fallidos ? ' · ' + r.fallidos + ' no se pudieron' : ''));
+            E.previa = null; E.plantillas = null; ir('semaforo');
+          }).catch(function (e) {
+            // Si se cortó la conexión o tardó demasiado, el lote pudo haber salido: se manda a revisar el Semáforo.
+            if (/Sin conexión|Tardó demasiado/.test(e.message)) { toast('Se perdió la conexión mientras se mandaba. El lote pudo haber salido: revisa el Semáforo antes de intentar otra vez.', 'error'); E.previa = null; E.plantillas = null; ir('semaforo'); return; }
+            toast(e.message, 'error'); btn.disabled = false; btn.textContent = 'Mandar a ' + p.cuantos + ' médicos';
+          });
         });
       };
     }
+    function verLista() {
+      abrirHoja('<h2 class="hoja-titulo">Lista recomendada</h2><p class="hoja-texto">Cargando…</p>', function () {});
+      api('verListaLote').then(function (l) { pintarLista(l); }).catch(function (e) { cerrarHoja(); toast(e.message, 'error'); });
+    }
+    function pintarLista(l) {
+      var listos = l.contactos.filter(function (c) { return c.listo; }).length;
+      var filas = l.contactos.map(function (c) {
+        return '<div class="fila-dato" style="padding:8px 0;border-bottom:1px solid #EEF2F0;' + (c.listo ? '' : 'opacity:.5') + '">' +
+          '<div style="display:flex;flex-direction:column;min-width:0"><b style="font-size:14px">' + esc(c.nombre) + '</b><span class="nota">' + esc([c.especialidad, c.ciudad].filter(Boolean).join(' · ')) + (c.listo ? '' : ' · ' + esc(c.motivo)) + '</span></div>' +
+          (c.listo ? '<button class="redondo" data-quitar="' + esc(c.telefono) + '" aria-label="Quitar de la lista">✕</button>' : '') + '</div>';
+      }).join('');
+      var h = $('hoja') && $('hoja').querySelector('.hoja');
+      if (!h) return;
+      h.innerHTML = '<div class="hoja-asa"></div><h2 class="hoja-titulo">Lista recomendada · ' + listos + ' listos</h2><p class="hoja-texto">Médicos únicos que nunca han recibido mensaje. Toca ✕ para quitar a alguien; no se borra de tus contactos.</p><div>' + filas + '</div><button class="boton" id="cerrar-lista">Listo</button>';
+      $('cerrar-lista').onclick = function () { cerrarHoja(); E.previa = null; cargar(); };
+      h.querySelectorAll('[data-quitar]').forEach(function (b) {
+        b.onclick = function () {
+          var tel = b.getAttribute('data-quitar');
+          l.contactos = l.contactos.filter(function (c) { return c.telefono !== tel; }); pintarLista(l);
+          api('quitarDeListaLote', tel).catch(function (e) { toast(e.message, 'error'); });
+        };
+      });
+    }
     dibujar();
-    cargar();
+    cargarPlantillas();
   }
 
   // ================================================================== SEMÁFORO
@@ -1330,6 +1828,8 @@
         '<section class="tarjeta horizontal"><div class="semaforo-circulo s-' + col + '">' + (col === 'Verde' ? ICON.palomita : ICON.alto) + '</div><div><span class="rotulo">' + (u ? 'Lote ' + u.lote + ' · ' + u.enviados + ' contactos' : (E.semaforo ? 'Sin lotes todavía' : 'Revisando…')) + '</span><div class="frase">' + (u ? frase : 'Manda tu primer lote') + '</div></div></section>' +
         (u ? '<section class="tarjeta grid2"><div class="dato"><span>Entregados</span><b>' + u.entregados + ' de ' + u.enviados + '</b></div><div class="dato"><span>Dijeron Sí</span><b class="verde">' + u.si + '</b></div><div class="dato"><span>BAJA / bloqueos</span><b class="rojo">' + u.baja + '</b></div><div class="dato"><span>Sin respuesta</span><b>' + Math.max(0, u.entregados - u.si - u.baja) + '</b></div></section>' : '') +
         '<section class="tarjeta"><span class="rotulo">Según Meta</span><div class="fila-dato"><span>Calidad del número</span><b>' + esc(E.semaforo ? calidadNumero(s.calidadMeta) : '…') + '</b></div><div class="fila-dato"><span>Plantilla</span><b>' + esc(E.semaforo ? estadoPlantilla(s.estadoPlantilla) : '…') + '</b></div><div class="fila-dato"><span>Tope diario</span><b>' + (s.tope || 250) + '</b></div></section>' +
+        (s.gasto ? '<section class="tarjeta"><span class="rotulo">Gasto en WhatsApp · ' + esc(s.gasto.mes) + '</span><div class="fila-dato"><span>Lo que llevas este mes</span><b>$' + Number(s.gasto.conIva).toFixed(2) + ' con IVA</b></div><div class="fila-dato"><span>Mensajes cobrados</span><b>' + s.gasto.plantillas + '</b></div><div class="fila-dato"><span>Mensajes gratis</span><b>' + (s.gasto.gratis || 0) + '</b></div><span class="nota">' + (s.gasto.fuente === 'Meta' ? 'Dato de Meta, actualizado ' + esc(String(horaCorta(s.gasto.hora)).replace(/\.$/, '')) + '. Meta lo cobra a tu tarjeta después, todo junto.' : 'Cálculo aproximado (Meta no contestó). Meta lo cobra a tu tarjeta después.') + '</span></section>' : '') +
+        (E.marco ? '<section class="tarjeta"><span class="rotulo">Marco · piloto automático</span><div class="fila-dato"><span>Contesta solo a los doctores</span><b class="' + (E.marco.auto ? 'verde' : '') + '">' + (E.marco.auto ? 'Prendido' : 'Apagado') + '</b></div>' + (E.marco.clave ? '' : '<span class="nota">Falta la clave de Gemini (GEMINI_KEY).</span>') + '<span class="nota">Contesta solo dentro de las 24 h gratis. Si piden cita, visita, cotización o apartar, te avisa y deja ese chat para ti.' + (E.marco.pausados ? ' Chats que te ha pasado: ' + E.marco.pausados + '.' : '') + '</span><button type="button" class="boton-sec chico-btn" id="btnMarcoAuto" style="margin-top:8px">' + (E.marco.auto ? 'Apagar a Marco' : 'Prender a Marco') + '</button></section>' : '') +
         '<section class="tarjeta reglas"><span class="rotulo">Reglas (lotes chicos)</span><span><b class="verde">Verde</b> · 0 a 1 BAJA o bloqueo: seguir</span><span><b class="ambar">Amarillo</b> · 2 BAJA: pausar y cambiar mensaje</span><span><b class="rojo">Rojo</b> · 3 o más, o Meta marca la plantilla: parar</span></section>' +
         (s.lotes.length ? '<section class="panel solo-escritorio"><div class="rotulo" style="padding:14px 18px">Historial de lotes</div><div style="overflow-x:auto"><table class="tabla"><thead><tr><th>Lote</th><th>Fecha</th><th>Enviados</th><th>Entregados</th><th>Sí</th><th>BAJA</th><th>Semáforo</th></tr></thead><tbody>' +
           s.lotes.map(function (l) { return '<tr><td><b>' + l.lote + '</b></td><td>' + new Date(l.fecha).toLocaleDateString('es-MX') + '</td><td>' + l.enviados + '</td><td>' + l.entregados + '</td><td>' + l.si + '</td><td>' + l.baja + '</td><td><span class="badge ' + (l.semaforo === 'Verde' ? 'e-Interesado' : l.semaforo === 'Rojo' ? 'e-BAJA' : 'e-Cita') + '">' + l.semaforo + '</span></td></tr>'; }).join('') +
@@ -1338,8 +1838,15 @@
       if (esCompu()) app.innerHTML = barraEscritorio() + '<div class="contenido"><div class="pagina angosta"><h1>Semáforo</h1>' + cuerpo + '</div></div>';
       else app.innerHTML = '<header class="barra"><h1>Semáforo</h1></header><div class="contenido"><div class="pagina">' + cuerpo + '</div></div>' + tabs();
       enlazarComunes();
+      var bm = $('btnMarcoAuto');
+      if (bm) bm.onclick = function () {
+        bm.disabled = true;
+        api('marcoActivar', !E.marco.auto).then(function (r) { ponerEstadoMarco(r); dibujar(); toast(r.auto ? 'Marco ya contesta solo' : 'Marco apagado'); })
+          .catch(function (e) { toast(e.message, 'error'); bm.disabled = false; });
+      };
     }
     dibujar();
+    api('marcoEstado').then(function (r) { ponerEstadoMarco(r); dibujar(); }).catch(function () {});
     api('semaforo').then(function (s) { E.semaforo = s; dibujar(); }).catch(function (e) { toast(e.message, 'error'); });
   }
 
@@ -1360,12 +1867,191 @@
       .catch(function (e) { toast(e.message, 'error'); });
   }
 
+  // ---------- Mantener presionado un mensaje (o clic derecho en la compu): Copiar y Reenviar, como WhatsApp.
+  function mensajeDe(g) {
+    var cv = E.convs[E.telSel], i = Number(g.getAttribute('data-m'));
+    return cv && !isNaN(i) ? cv.mensajes[i] : null;
+  }
+  function textoCopiable(m) {
+    if (m.tipo === 'plantilla') return textoPlantilla(m, contactoDe(E.telSel));
+    if (m.tipo === 'location') { var a = m.archivo || {}; return [a.nombre, a.direccion, 'https://www.google.com/maps/search/?api=1&query=' + a.lat + ',' + a.lng].filter(Boolean).join('\n'); }
+    if (m.tipo === 'contacts') { var k = m.archivo || {}; return (k.nombre || '') + ' ' + (k.tel || ''); }
+    return m.texto || '';
+  }
+  function sePuedeReenviar(m) {
+    if (m.tipo === 'plantilla' || m.tipo === 'correo' || m.tipo === 'instagram') return false;
+    if (m.estado === 'pendiente' || m.estado === 'error') return false;
+    if (TIPOS_MEDIO[m.tipo]) { var a = m.archivo || {}; return m.tipo === 'location' || m.tipo === 'contacts' || !!a.id; }
+    return !!m.texto;
+  }
+  function copiarTexto(t) {
+    var listo = function () { toast('Copiado'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).then(listo, function () { copiarViejo(t); listo(); });
+    copiarViejo(t); listo();
+  }
+  function copiarViejo(t) { var x = document.createElement('textarea'); x.value = t; x.style.position = 'fixed'; x.style.opacity = '0'; document.body.appendChild(x); x.select(); try { document.execCommand('copy'); } catch (e) {} x.remove(); }
+  function menuMensaje(g) {
+    var m = mensajeDe(g); if (!m) return;
+    var txt = textoCopiable(m), reenv = sePuedeReenviar(m);
+    if (!txt && !reenv) return;
+    if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) {}
+    abrirHoja('<div class="menu-msg">' + (txt ? '<button type="button" class="menu-op" data-op="copiar">Copiar</button>' : '') + (reenv ? '<button type="button" class="menu-op" data-op="reenviar">Reenviar</button>' : '') + '<button type="button" class="menu-op cancelar" data-op="no">Cancelar</button></div>', function (h) {
+      h.querySelectorAll('.menu-op').forEach(function (b) {
+        b.onclick = function () {
+          var op = b.getAttribute('data-op'); cerrarHoja(true);
+          if (op === 'copiar') copiarTexto(txt);
+          else if (op === 'reenviar') elegirDestinos(m);
+        };
+      });
+    });
+  }
+  function elegirDestinos(m) {
+    var origen = E.telSel, sel = {};
+    var lista = E.chats.filter(function (c) { return c.telefono !== origen; });
+    function fila(c) {
+      var abierto = c.etapa !== 'BAJA' && c.ventanaHasta && new Date(c.ventanaHasta) > new Date();
+      return '<button type="button" class="dest' + (abierto ? '' : ' cerrado') + (sel[c.telefono] ? ' sel' : '') + '" data-tel="' + esc(c.telefono) + '"' + (abierto ? '' : ' disabled') + '>' + avatar(c, 'chico') +
+        '<span class="dest-txt"><b>' + esc(nombreDe(c)) + '</b><small>' + (abierto ? esc(c.especialidad || telBonito(c.telefono)) : (c.etapa === 'BAJA' ? 'Pidió BAJA' : 'Más de 24 h: solo plantilla')) + '</small></span><span class="dest-check">✓</span></button>';
+    }
+    abrirHoja('<h2 class="hoja-titulo">Reenviar a…</h2><input id="buscaDest" class="campo" placeholder="Buscar chat"><div class="destinos" id="destinos">' + lista.map(fila).join('') + '</div>' +
+      '<div class="hoja-botones"><button class="boton-sec" data-r="no">Cancelar</button><button class="boton" data-r="si" disabled>Reenviar</button></div>', function (h) {
+      var cont = h.querySelector('#destinos'), btn = h.querySelector('[data-r="si"]');
+      function pintarLista() {
+        var q = sinAcentos(h.querySelector('#buscaDest').value);
+        cont.innerHTML = lista.filter(function (c) { return !q || sinAcentos(nombreDe(c) + ' ' + (c.especialidad || '') + ' ' + c.telefono).indexOf(q) > -1; }).map(fila).join('');
+      }
+      h.querySelector('#buscaDest').oninput = pintarLista;
+      cont.addEventListener('click', function (e) {
+        var b = e.target.closest('.dest'); if (!b || b.disabled) return;
+        var t = b.getAttribute('data-tel');
+        if (sel[t]) delete sel[t]; else if (Object.keys(sel).length < 5) sel[t] = true; else toast('Máximo 5 chats a la vez');
+        b.classList.toggle('sel', !!sel[t]);
+        var n = Object.keys(sel).length; btn.disabled = !n; btn.textContent = n ? 'Reenviar (' + n + ')' : 'Reenviar';
+      });
+      h.querySelector('[data-r="no"]').onclick = function () { cerrarHoja(); };
+      btn.onclick = function () {
+        var tels = Object.keys(sel); if (!tels.length) return;
+        cerrarHoja();
+        tels.forEach(function (t) { reenviarA(t, m); });
+        toast(tels.length === 1 ? 'Reenviado' : 'Reenviado a ' + tels.length + ' chats');
+      };
+    });
+  }
+  function reenviarA(tel, m) {
+    var a = m.archivo || {};
+    if (!TIPOS_MEDIO[m.tipo]) return enviarSinAbrir(tel, m.texto);
+    if (m.tipo === 'location') return enviarMedio(tel, { tipo: 'location', texto: a.nombre || '', archivo: a }, 'Tú: 📍 ' + (a.nombre || 'Ubicación'), function () { return api('enviarUbicacion', tel, a.lat, a.lng, a.nombre || '', a.direccion || ''); });
+    if (m.tipo === 'contacts') return enviarMedio(tel, { tipo: 'contacts', texto: '', archivo: a }, 'Tú: 👤 ' + (a.nombre || ''), function () { return api('enviarContacto', tel, a.nombre || '', a.tel || ''); });
+    var src = m.local || (a.id && E.medios[a.id] && E.medios[a.id].url) || '';
+    var tipo = m.tipo === 'sticker' ? 'image' : m.tipo === 'video' ? 'document' : m.tipo;
+    var vista = tipo === 'image' ? 'Tú: 📷 Foto' : tipo === 'audio' ? 'Tú: 🎤 Audio' : 'Tú: 📄 ' + (a.nombre || 'Documento');
+    enviarMedio(tel, { tipo: tipo, texto: tipo === 'image' || tipo === 'document' ? (m.texto || '') : '', local: tipo === 'image' ? src : undefined, archivo: { id: a.id, mime: a.mime, nombre: a.nombre } }, vista, function () {
+      return api('reenviarArchivo', tel, a.id, tipo, tipo === 'image' || tipo === 'document' ? (m.texto || '') : '');
+    });
+  }
+  // Texto reenviado a otro chat (sin abrirlo).
+  function enviarSinAbrir(tel, txt) {
+    var cv = E.convs[tel] || (E.convs[tel] = { contacto: contactoDe(tel), mensajes: [], ventanaAbierta: true, _t: Date.now() });
+    var m = { direccion: 'salida', tipo: 'texto', texto: txt, estado: 'pendiente', hora: new Date().toISOString(), _tmp: true };
+    m._reenviar = function () {
+      api('enviarTexto', tel, txt).then(function (r) { m.estado = 'enviado'; if (r && r.hora) m.hora = r.hora; guardarCache(); if (E.telSel === tel) pintarConv(false); })
+        .catch(function (e) { m.estado = 'error'; m.error = e.message.replace(/^Meta: /, ''); toast('No se reenvió: ' + e.message, 'error'); if (E.telSel === tel) pintarConv(false); });
+    };
+    cv.mensajes.push(m);
+    moverArriba(tel, 'Tú: ' + txt, m.hora);
+    m._reenviar();
+  }
+  (function () {
+    var t = null, x0 = 0, y0 = 0, g = null;
+    function cancelar() { clearTimeout(t); t = null; if (g) g.classList.remove('presionado'); g = null; }
+    document.addEventListener('touchstart', function (e) {
+      var b = e.target.closest && e.target.closest('#mensajes .globo[data-m]');
+      if (!b || e.touches.length > 1) return;
+      g = b; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+      t = setTimeout(function () { var x = g; cancelar(); E.sinClic = Date.now(); menuMensaje(x); }, 450);
+      b.classList.add('presionado');
+    }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (!t) return;
+      var p = e.touches[0];
+      if (Math.abs(p.clientX - x0) > 10 || Math.abs(p.clientY - y0) > 10) cancelar();
+    }, { passive: true });
+    document.addEventListener('touchend', cancelar, { passive: true });
+    document.addEventListener('touchcancel', cancelar, { passive: true });
+    // Después de mantener presionado, el dedo al soltar no debe abrir la foto ni el documento.
+    document.addEventListener('click', function (e) {
+      if (E.sinClic && Date.now() - E.sinClic < 700) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    document.addEventListener('contextmenu', function (e) {
+      var b = e.target.closest && e.target.closest('#mensajes .globo[data-m]');
+      if (!b) return;
+      if (!esCompu()) { e.preventDefault(); return; }
+      if (window.getSelection && String(window.getSelection())) return; // si seleccionó texto, deja el menú normal
+      e.preventDefault(); menuMensaje(b);
+    });
+  })();
+
+  // ---------- Vistazo: mantener presionado un chat de la lista = ver sus últimos mensajes sin abrirlo (como en WhatsApp).
+  function vistazo(tel) {
+    var c = contactoDe(tel) || { telefono: tel };
+    try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+    function cuerpo(cv) {
+      if (!cv) return '<div class="cargando-msgs"><span></span><span></span><span></span></div>';
+      var ms = (cv.mensajes || []).slice(-12);
+      return ms.length ? burbujas(ms, cv.contacto || c) : '<p class="vacio">Sin mensajes todavía.</p>';
+    }
+    var cv0 = E.convs[tel];
+    abrirHoja('<div class="vistazo-cab">' + avatar(c) + '<div><b>' + esc(nombreDe(c)) + '</b><span class="nota">' + esc(c.etapa || '') + (c.especialidad ? ' · ' + esc(c.especialidad) : '') + '</span></div></div>' +
+      '<div class="mensajes vistazo-msgs" id="vistazoMsgs">' + cuerpo(cv0) + '</div>' +
+      '<p class="nota vistazo-nota">Solo es un vistazo: no se marca como leído.</p>' +
+      '<div class="hoja-botones"><button class="boton-sec" data-v="cerrar">Cerrar</button><button class="boton" data-v="abrir">Abrir chat</button></div>', function (h) {
+        h.classList.add('hoja-vistazo');
+        h.querySelector('[data-v="cerrar"]').onclick = function () { cerrarHoja(); };
+        h.querySelector('[data-v="abrir"]').onclick = function () { cerrarHoja(true); ir('chat/' + tel); };
+        var m = h.querySelector('#vistazoMsgs'); m.scrollTop = m.scrollHeight;
+      });
+    var viejo = !cv0 || (cv0.contacto && c.ultimaHora && cv0.contacto.ultimaHora !== c.ultimaHora);
+    if (viejo) {
+      api('conversacion', tel, true).then(function (cv) {
+        if (!cv || !cv.contacto) return;
+        if (tel !== E.telSel) { cv._t = Date.now() - 1; E.convs[tel] = cv; }
+        var m = $('vistazoMsgs'); if (m) { m.innerHTML = cuerpo(cv); m.scrollTop = m.scrollHeight; }
+      }).catch(function (e) { var m = $('vistazoMsgs'); if (m && !cv0) m.innerHTML = '<p class="vacio">' + esc(e.message) + '</p>'; });
+    }
+  }
+  (function () {
+    var t = null, x0 = 0, y0 = 0, f = null, disparo = false;
+    function cancelar() { clearTimeout(t); t = null; if (f) f.classList.remove('presionado'); f = null; }
+    document.addEventListener('touchstart', function (e) {
+      var fila = e.target.closest && e.target.closest('#listaChats .fila[data-tel]');
+      if (!fila || e.touches.length > 1) return;
+      f = fila; disparo = false; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+      t = setTimeout(function () { var tel = f.getAttribute('data-tel'); cancelar(); disparo = true; E.sinClic = Date.now(); vistazo(tel); }, 450);
+      fila.classList.add('presionado');
+    }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (!t) return;
+      var p = e.touches[0];
+      if (Math.abs(p.clientX - x0) > 10 || Math.abs(p.clientY - y0) > 10) cancelar();
+    }, { passive: true });
+    document.addEventListener('touchend', function () { cancelar(); if (disparo) { disparo = false; E.sinClic = Date.now(); } }, { passive: true });
+    document.addEventListener('touchcancel', cancelar, { passive: true });
+    // En la compu: clic derecho sobre un chat.
+    document.addEventListener('contextmenu', function (e) {
+      var fila = e.target.closest && e.target.closest('#listaChats .fila[data-tel]');
+      if (!fila) return;
+      e.preventDefault();
+      if (esCompu()) vistazo(fila.getAttribute('data-tel'));
+    });
+  })();
+
   // Abrir / cerrar el texto completo de la plantilla.
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('.ver-plantilla');
     if (!b) return;
     var g = b.parentNode, abierta = g.classList.toggle('abierta');
-    b.textContent = abierta ? 'Ver menos' : 'Ver mensaje completo';
+    if (!b.getAttribute('data-t')) b.setAttribute('data-t', b.textContent);
+    b.textContent = abierta ? 'Ver menos' : b.getAttribute('data-t');
   });
 
   // ------------------------------------------------------------------ gestos y teclado del celular
@@ -1458,16 +2144,71 @@
     document.addEventListener('scroll', function (e) {
       if (e.target && e.target.id === 'mensajes' && Date.now() > fijarHasta) pegadoAlFinal = distanciaAlFinal(e.target) < 60;
     }, true);
+    // El iPhone también recorre hacia arriba la app y el chat (aunque no deslizan) para enseñar la caja de escribir,
+    // y eso se llevaba el encabezado: se regresan siempre a su lugar.
+    document.addEventListener('scroll', function (e) {
+      var x = e.target;
+      if (x && (x === app || (x.classList && x.classList.contains('conv'))) && x.scrollTop) x.scrollTop = 0;
+    }, true);
     document.addEventListener('focusin', function (e) {
-      if (e.target && e.target.id === 'msg') { pegadoAlFinal = true; fijarAlFinal(900); }
+      if (e.target && e.target.id === 'msg') { pegadoAlFinal = true; fijarAlFinal(900); app.scrollTop = 0; var cv = app.querySelector('.conv'); if (cv) cv.scrollTop = 0; }
     });
     document.addEventListener('focusout', function () {
       setTimeout(function () { if (!tecladoAbierto) window.scrollTo(0, 0); }, 120);
     });
+    // Diagnóstico temporal: al abrir el teclado en un chat, guarda en la Bitácora dónde quedó cada pieza.
+    var diagN = 0;
+    var diag = function (momento) {
+      return; // diagnóstico apagado (ya quedó lo del teclado)
+      if (diagN >= 6 || DEMO || !E.sesion) return; diagN++;
+      try {
+        var r = function (sel) { var x = document.querySelector(sel); if (!x) return null; var b = x.getBoundingClientRect(); return Math.round(b.top) + '/' + Math.round(b.height); };
+        var cv = app.querySelector('.conv'), mm = $('mensajes');
+        var d = { m: momento, v: 'v10', base: Math.round(altoBase), sy: Math.round(window.scrollY), vvT: Math.round(vv.offsetTop), vvH: Math.round(vv.height), iH: window.innerHeight, sH: screen.height,
+          appT: app.scrollTop, convT: cv ? cv.scrollTop : null, docT: document.documentElement.scrollTop, bodyT: document.body.scrollTop,
+          app: r('#app'), arriba: r('.conv-arriba'), barra: r('.conv-barra'), msgs: r('#mensajes'), redactar: r('.redactar'),
+          cls: document.documentElement.className, est: !!window.navigator.standalone, ua: navigator.userAgent.replace(/^.*(iPhone OS [0-9_]+).*$/, '$1') };
+        api('diag', JSON.stringify(d)).catch(function () {});
+      } catch (e) {}
+    };
+    // En iOS reciente, innerHeight también se encoge con el teclado y la resta ya no sirve:
+    // se guarda la altura más grande que se ha visto y, si hay una caja de escribir activa y la vista se encogió, es el teclado.
+    var altoBase = 0;
+    window.addEventListener('orientationchange', function () { altoBase = 0; });
+    // Como WhatsApp: al tocar la caja de escribir, la app se acomoda de una vez al tamaño del teclado (el que midió la vez pasada),
+    // antes de que el teclado suba. Así el iPhone ya no empuja la pantalla y el encabezado no se mueve.
+    var altoTeclado = 0;
+    try { altoTeclado = Number(localStorage.getItem('sc_teclado')) || 0; } catch (e) {}
+    // Se hace al SOLTAR el dedo (un toque, no al deslizar): se acomoda la app y la misma app abre el teclado,
+    // para que el iPhone no pierda el toque al moverse la caja.
+    var tocoY = 0, movio = false;
+    document.addEventListener('touchstart', function (e) { if (e.target && e.target.id === 'msg') { movio = false; tocoY = e.touches[0].clientY; } }, { capture: true, passive: true });
+    document.addEventListener('touchmove', function (e) { if (Math.abs(e.touches[0].clientY - tocoY) > 8) movio = true; }, { capture: true, passive: true });
+    document.addEventListener('touchend', function (e) {
+      var x = e.target;
+      if (!x || x.id !== 'msg' || x.disabled || movio || tecladoAbierto || document.activeElement === x || !altoTeclado) return;
+      e.preventDefault();
+      var base = altoBase || window.innerHeight;
+      raiz.style.setProperty('--vv-alto', Math.round(base - altoTeclado) + 'px');
+      raiz.style.setProperty('--vv-arriba', '0px');
+      raiz.classList.add('con-teclado');
+      pegadoAlFinal = true; alFinal();
+      try { x.focus({ preventScroll: true }); } catch (er) { x.focus(); }
+      // Si por algo no se abrió el teclado, regresa como estaba.
+      setTimeout(function () { if (!tecladoAbierto && document.activeElement !== x) raiz.classList.remove('con-teclado'); }, 1200);
+    }, { capture: true, passive: false });
     var ajustarAlto = function () {
-      var abierto = (window.innerHeight - vv.height) > 80;
+      altoBase = Math.max(altoBase, vv.height, tecladoAbierto ? 0 : window.innerHeight);
+      var ae = document.activeElement, foco = !!ae && /^(TEXTAREA|INPUT)$/.test(ae.tagName);
+      var abierto = (window.innerHeight - vv.height) > 80 || (foco && altoBase - vv.height > 120);
+      if (abierto && altoBase - vv.height > 150 && Math.abs(altoBase - vv.height - altoTeclado) > 4) {
+        altoTeclado = Math.round(altoBase - vv.height);
+        try { localStorage.setItem('sc_teclado', String(altoTeclado)); } catch (e) {}
+      }
       if (abierto) {
-        raiz.style.setProperty('--vv-alto', Math.round(vv.height) + 'px');
+        // Mientras el teclado va subiendo, se queda la altura ya calculada (no cuadro por cuadro, para que no brinque).
+        var previsto = altoTeclado ? Math.round(altoBase - altoTeclado) : 0;
+        raiz.style.setProperty('--vv-alto', (previsto && Math.abs(previsto - vv.height) < 80 ? previsto : Math.round(vv.height)) + 'px');
         raiz.style.setProperty('--vv-arriba', Math.round(vv.offsetTop) + 'px');
       }
       if (abierto !== tecladoAbierto) {
@@ -1476,7 +2217,8 @@
         // El iPhone empuja la página hacia arriba al abrir el teclado y escondía el encabezado del chat:
         // se regresa a su lugar (una vez, cuando termina de abrir; no a cada rato, para que no tiemble).
         window.scrollTo(0, 0);
-        if (abierto) { setTimeout(function () { window.scrollTo(0, 0); ajustarAlto(); }, 60); setTimeout(function () { window.scrollTo(0, 0); ajustarAlto(); }, 350); }
+        if (abierto) { setTimeout(function () { window.scrollTo(0, 0); ajustarAlto(); }, 60); setTimeout(function () { window.scrollTo(0, 0); ajustarAlto(); }, 350); if ($('mensajes')) { setTimeout(function () { diag('abierto+0.8s'); }, 800); setTimeout(function () { diag('abierto+2s'); }, 2000); } }
+        else if ($('mensajes')) setTimeout(function () { diag('cerrado'); }, 600);
         fijarAlFinal(700);
       } else if (pegadoAlFinal) alFinal();
     };
