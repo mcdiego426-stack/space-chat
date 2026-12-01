@@ -1833,6 +1833,68 @@
     var trato = ((String(c.titulo || '').trim() || 'Dr(a).') + ' ' + (c.apellido || c.nombre || '')).trim();
     return 'Hola ' + trato + ', buen día. Soy ' + quien + ', asesor de Médica Country. Le escribo porque nos pidió información de los consultorios en Country Club. ¿Le comparto los detalles y el plan de pagos?';
   }
+  function chatPorTelInt(tel) { return E.chats.filter(function (x) { return x.telefono === tel; })[0]; }
+  // Arma la conversación (la del número oficial) como texto para mandártela a tu WhatsApp.
+  function textoConvInt(c, msgs) {
+    var lineas = (msgs || []).filter(function (m) { return m.texto || m.tipo; }).slice(-40).map(function (m) {
+      var d = new Date(m.hora), cuando = isNaN(d) ? '' : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) + ' ' + hora(m.hora);
+      var quien = m.direccion === 'salida' ? 'Nosotros' : 'Doctor';
+      var t = String(m.texto || '').trim() || (m.tipo === 'plantilla' ? '(plantilla)' : '(' + (m.tipo || 'mensaje') + ')');
+      if (m.tipo === 'plantilla' && t.length > 160) t = t.slice(0, 160) + '…';
+      if (m.tipo === 'button' || m.tipo === 'interactive') t = 'Tocó el botón: ' + t;
+      return '[' + cuando + '] ' + quien + ': ' + t;
+    });
+    var cab = '📋 ' + nombreDe(c) + (c.especialidad ? ' · ' + c.especialidad : '') + '\n📞 +' + c.telefono + '\nEtapa: ' + c.etapa + '\n\n';
+    var txt = cab + (lineas.length ? lineas.join('\n\n') : '(Sin mensajes todavía)');
+    if (txt.length > 3500) txt = cab + '…\n\n' + txt.slice(txt.length - (3400 - cab.length));
+    return txt;
+  }
+  function convAMiWhatsApp(c, b) {
+    var antes = b.textContent; b.disabled = true; b.textContent = 'Cargando…';
+    var cv = E.convs[c.telefono];
+    var p = cv && cv._t && Date.now() - cv._t < 60000 ? Promise.resolve(cv) : api('sincronizar', c.telefono).then(function (d) { if (d && d.conv) { d.conv._t = Date.now(); E.convs[c.telefono] = d.conv; } return d && d.conv; });
+    p.then(function (conv) {
+      b.disabled = false; b.textContent = antes;
+      var txt = textoConvInt(c, conv && conv.mensajes);
+      abrirHoja('<h2 class="hoja-titulo">Conversación con ' + esc(nombreDe(c)) + '</h2>' +
+        '<p class="hoja-texto">Se abre tu WhatsApp: elige tu propio chat (el que dice «Tú») o a quien se la quieras pasar, y envía.</p>' +
+        '<div style="max-height:40vh;overflow:auto;white-space:pre-wrap;background:#F3F6F4;border-radius:12px;padding:10px 12px;font-size:13px;color:#3F4A45;margin-bottom:12px">' + esc(txt) + '</div>' +
+        '<div class="hoja-botones"><a class="boton" style="display:flex;align-items:center;justify-content:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(txt) + '">Mandar a mi WhatsApp</a>' +
+        '<button type="button" class="boton-sec" data-copiar-conv>Copiar texto</button></div>', function (h) {
+          var bc = h.querySelector('[data-copiar-conv]');
+          if (bc) bc.onclick = function () { (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { toast('Copiado ✓'); }, function () { toast('No se pudo copiar', 'error'); }); };
+        });
+    }).catch(function (e) { b.disabled = false; b.textContent = antes; toast(e.message, 'error'); });
+  }
+  // Sube screenshots del WhatsApp del asesor directo desde la tarjeta (mismo guardado que la ficha).
+  function subirFotosInt(c, b) {
+    elegirArchivo('image/*', false, function (fs) {
+      fs = fs.slice(0, 10);
+      var total = fs.length, hechas = 0, fallas = 0, txt = b.textContent;
+      b.disabled = true; b.textContent = 'Subiendo 0 de ' + total + '…';
+      fs.reduce(function (p, f) {
+        return p.then(function () {
+          return comprimirFoto(f, 2400).then(function (x) {
+            return api('guardarCaptura', c.telefono, { base64: x.base64, mime: x.mime, nombre: 'captura.jpg', dataUrl: DEMO ? x.dataUrl : undefined });
+          }).then(function () { hechas++; }, function () { fallas++; })
+            .then(function () { b.textContent = 'Subiendo ' + (hechas + fallas) + ' de ' + total + '…'; });
+        });
+      }, Promise.resolve()).then(function () {
+        b.disabled = false; b.textContent = txt;
+        toast(fallas ? hechas + ' guardadas, ' + fallas + ' no se pudieron subir' : (hechas === 1 ? 'Foto guardada ✓' : hechas + ' fotos guardadas ✓'), fallas ? 'error' : '');
+        contarFotosInt(c.telefono, true);
+      });
+    }, true);
+  }
+  function contarFotosInt(tel, forzar) {
+    E.fotosInt = E.fotosInt || {};
+    var guardado = E.fotosInt[tel];
+    var p = !forzar && guardado && Date.now() - guardado.t < 300000 ? Promise.resolve(guardado.l) : api('listarCapturas', tel).then(function (l) { E.fotosInt[tel] = { t: Date.now(), l: l || [] }; return l; });
+    p.then(function (l) {
+      var n = (l || []).length, s = app.querySelector('[data-int-nfotos="' + tel + '"]'); if (!s) return;
+      s.textContent = n ? '📷 ' + n + (n === 1 ? ' foto' : ' fotos') + ' de seguimiento · última ' + horaCorta(l[0].hora) + (l[0].quien ? ' (' + l[0].quien + ')' : '') : '';
+    }).catch(function () {});
+  }
   function vistaInteresados() {
     E.telSel = ''; E.vista = 'interesados';
     if (!E.filtroInt) E.filtroInt = 'Nuevos';
@@ -1852,16 +1914,22 @@
             '<div style="display:flex;gap:12px;align-items:center">' + avatar(c) + '<div style="min-width:0;flex:1"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(nombreDe(c)) + tempIcono(c) + '</b><span class="nota" style="margin:0;white-space:nowrap">' + esc(horaCorta(c.ultimaHora)) + '</span></div>' +
             '<div class="nota" style="margin:2px 0 0">' + esc([c.especialidad, c.etapa, as ? '👤 ' + (NOMBRE_ASESOR[as] || as) : 'Sin asesor'].filter(Boolean).join(' · ')) + (nuevo ? ' · <b style="color:var(--verde)">Nuevo</b>' : '') + '</div></div></div>' +
             (c.ultimoMsg ? '<div style="background:#F3F6F4;border-radius:10px;padding:8px 10px;font-size:14px;color:#3F4A45">«' + esc(c.ultimoMsg) + '»</div>' : '') +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="boton-sec" style="flex:1" target="_blank" rel="noopener" data-int-wa="' + esc(c.telefono) + '" href="https://wa.me/' + esc(c.telefono) + '?text=' + encodeURIComponent(textoSaludoInt(c)) + '">💬 Escribirle</a>' +
-            '<a class="boton-sec" style="flex:1" href="#chat/' + esc(c.telefono) + '" data-int-ver="' + esc(c.telefono) + '">Ver chat y ficha</a>' +
-            (y && as !== y.id ? '<button type="button" class="boton-sec" style="flex:1" data-int-tomar="' + esc(c.telefono) + '">Me lo quedo</button>' : '') + '</div></section>';
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+            '<button type="button" class="boton-sec" style="height:auto;min-height:40px;padding:8px 10px" data-int-conv="' + esc(c.telefono) + '">📲 Conversación a mi WhatsApp</button>' +
+            '<button type="button" class="boton-sec" style="height:auto;min-height:40px;padding:8px 10px" data-int-fotos="' + esc(c.telefono) + '">📷 Subir fotos del seguimiento</button>' +
+            '<a class="boton-sec" target="_blank" rel="noopener" data-int-wa="' + esc(c.telefono) + '" href="https://wa.me/' + esc(c.telefono) + '?text=' + encodeURIComponent(textoSaludoInt(c)) + '">💬 Escribirle</a>' +
+            '<a class="boton-sec" href="#chat/' + esc(c.telefono) + '" data-int-ver="' + esc(c.telefono) + '">Ver chat y ficha</a>' +
+            (y && as !== y.id ? '<button type="button" class="boton-sec" style="grid-column:1/-1" data-int-tomar="' + esc(c.telefono) + '">Me lo quedo</button>' : '') + '</div>' +
+            '<span class="nota" style="margin:0" data-int-nfotos="' + esc(c.telefono) + '"></span></section>';
         }).join('');
-      var cuerpo = '<p class="nota" style="margin:0">Los doctores que pidieron información. «Escribirle» abre tu WhatsApp con un saludo listo; después sube los screenshots desde «Ver chat y ficha».</p>' + chips + tarjetas;
+      var cuerpo = '<p class="nota" style="margin:0">Los doctores que pidieron información. «Conversación a mi WhatsApp» te manda lo que ya platicó con nosotros. «Subir fotos» guarda los screenshots de tu seguimiento.</p>' + chips + tarjetas;
       if (esCompu()) app.innerHTML = barraEscritorio() + '<div class="contenido"><div class="pagina angosta"><h1>Nuevos interesados</h1>' + cuerpo + '</div></div>';
       else app.innerHTML = '<header class="barra"><h1>Nuevos interesados</h1></header><div class="contenido"><div class="pagina">' + cuerpo + '</div></div>' + tabs();
       enlazarComunes();
       app.querySelectorAll('[data-fint]').forEach(function (b) { b.onclick = function () { E.filtroInt = b.getAttribute('data-fint'); dibujar(); }; });
       app.querySelectorAll('[data-int-wa],[data-int-ver]').forEach(function (a) { a.addEventListener('click', function () { marcarVistoInt(a.getAttribute('data-int-wa') || a.getAttribute('data-int-ver')); if (a.hasAttribute('data-int-wa')) setTimeout(dibujar, 300); }); });
+      app.querySelectorAll('[data-int-conv]').forEach(function (b) { b.onclick = function () { var c = chatPorTelInt(b.getAttribute('data-int-conv')); if (c) { marcarVistoInt(c.telefono); convAMiWhatsApp(c, b); } }; });
+      app.querySelectorAll('[data-int-fotos]').forEach(function (b) { b.onclick = function () { var c = chatPorTelInt(b.getAttribute('data-int-fotos')); if (c) { marcarVistoInt(c.telefono); subirFotosInt(c, b); } }; });
       app.querySelectorAll('[data-int-tomar]').forEach(function (b) { b.onclick = function () {
         var tel = b.getAttribute('data-int-tomar'), c = E.chats.filter(function (x) { return x.telefono === tel; })[0]; if (!c) return;
         b.disabled = true;
@@ -1869,9 +1937,9 @@
           .catch(function (e) { b.disabled = false; toast(e.message, 'error'); });
       }; });
     }
-    E.pintarInt = dibujar;
-    dibujar();
-    sincronizar().then(dibujar).catch(function () {});
+    E.pintarInt = function () { dibujar(); app.querySelectorAll('[data-int-nfotos]').forEach(function (s) { contarFotosInt(s.getAttribute('data-int-nfotos')); }); };
+    E.pintarInt();
+    sincronizar().then(function () { E.pintarInt(); }).catch(function () {});
   }
 
   function vistaSemaforo() {
