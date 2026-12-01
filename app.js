@@ -61,6 +61,7 @@
   function sinAcentos(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   function firma(x) { try { return JSON.stringify(x); } catch (e) { return String(Math.random()); } }
   var ICON = {
+    estrella: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>',
     marco: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5"/></svg>',
     ubicame: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.3 3.7a1 1 0 00-1.1-.2L3.6 10.1a1 1 0 00.1 1.9l6.6 1.7 1.7 6.6a1 1 0 001.9.1l6.6-15.6a1 1 0 00-.2-1.1z"/></svg>',
     play: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 001.5.86l11-6.5a1 1 0 000-1.72l-11-6.5A1 1 0 008 5.5z"/></svg>',
@@ -121,7 +122,7 @@
     var cuerpo = { fn: fn, args: args };
     if (E.sesion && E.sesion.sesion) cuerpo.sesion = E.sesion.sesion;
     // Tiempo límite: si el cerebro no contesta, se avisa en vez de quedarse cargando para siempre.
-    var limite = fn === 'mandarLote' ? 330000 : /^(enviarArchivo|reenviarArchivo|archivo|importarContactos)$/.test(fn) ? 120000 : 45000;
+    var limite = fn === 'mandarLote' ? 330000 : /^(enviarArchivo|reenviarArchivo|archivo|importarContactos|guardarCaptura)$/.test(fn) ? 120000 : 45000;
     var ctl = window.AbortController ? new AbortController() : null, reloj = ctl ? setTimeout(function () { ctl.abort(); }, limite) : null;
     return fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(cuerpo), signal: ctl ? ctl.signal : undefined })
       .then(function (r) { clearTimeout(reloj); return r.json(); }, function (e) { clearTimeout(reloj); throw new Error(e && e.name === 'AbortError' ? 'Tardó demasiado en contestar: revisa si sí se hizo antes de reintentar.' : 'Sin conexión. Revisa tu internet.'); })
@@ -163,6 +164,7 @@
       ]
     };
     var archivosDemo = { n: 0 };
+    var capturasDemo = {};
     var marcoPedido = false;
     var propuestasDemo = [
       { id: 'p1', telefono: '523300000002', etapaPropuesta: 'Interesado', nivel: 'caliente', resumen: 'Preguntó los metros del consultorio más chico. Respondió rápido.', siguientePaso: 'Mandarle el plano con metros y precio del más chico.', estado: 'pendiente' },
@@ -225,6 +227,14 @@
       reenviarArchivo: function () { return { estado: 'enviado', hora: new Date().toISOString() }; },
       semaforo: function () { return { calidadMeta: 'Sin avisos', estadoPlantilla: 'En revisión', tope: 250, lotes: [{ lote: 1, fecha: hace(60 * 52), enviados: 20, entregados: 19, si: 4, baja: 1, fallidos: 1, semaforo: 'Verde' }] }; },
       guardarSuscripcion: function () { return true; },
+      asignarAsesor: function (tel, id) { var c = cs.filter(function (x) { return x.telefono === tel; })[0] || {}; var p = {}; try { p = JSON.parse(c.perfil || '{}'); } catch (e) {} p.asesor = id; c.perfil = JSON.stringify(p); return c; },
+      guardarCaptura: function (tel, d) {
+        if (!d || !d.base64) throw new Error('No llegó la imagen');
+        var h = new Date().toISOString();
+        (capturasDemo[tel] = capturasDemo[tel] || []).unshift({ hora: h, quien: 'Humberto', link: d.dataUrl || '' });
+        return { ok: true, hora: h, quien: 'Humberto', link: '' };
+      },
+      listarCapturas: function (tel) { return capturasDemo[tel] || []; },
       enviarArchivo: function (tel, d) {
         var c = buscar(tel);
         if (!(c.ventanaHasta && new Date(c.ventanaHasta) > new Date())) throw new Error('Pasaron más de 24 h: solo se puede mandar plantilla');
@@ -340,14 +350,14 @@
     function t(id, txt, ic, extra) { return '<a class="tab' + (s === id ? ' activo' : '') + '" href="#' + id + '">' + ic + '<span>' + txt + '</span>' + (extra || '') + '</a>'; }
     return '<nav class="tabs solo-cel" aria-label="Secciones">' +
       t('chats', 'Chats', ICON.chat, n ? '<span class="punto">' + n + '</span>' : '') +
-      t('contactos', 'Contactos', ICON.personas) + t('campanas', 'Campañas', ICON.enviar) + t('semaforo', 'Semáforo', ICON.semaforo) + '</nav>';
+      t('interesados', 'Interesados', ICON.estrella, nInt() ? '<span class="punto">' + nInt() + '</span>' : '') + t('contactos', 'Contactos', ICON.personas) + t('campanas', 'Campañas', ICON.enviar) + t('semaforo', 'Semáforo', ICON.semaforo) + '</nav>';
   }
   function barraEscritorio() {
     var s = seccion(), n = totalSinLeer();
     function b(id, txt, extra) { return '<a class="' + (s === id ? 'activo' : '') + '" href="#' + id + '">' + txt + (extra || '') + '</a>'; }
     return '<header class="barra escritorio solo-escritorio">' +
       '<div class="marca-app"><div class="login-icono chico">' + ICON.chat.replace('currentColor', '#0B6B4F') + '</div><b>Space Chat</b>' + (DEMO ? '<span class="badge demo">Demo</span>' : '') + '</div>' +
-      '<nav class="nav-escritorio" aria-label="Secciones">' + b('chats', 'Chats', n ? ' <span class="contador mini">' + n + '</span>' : '') + b('contactos', 'Contactos') + b('campanas', 'Campañas') + b('semaforo', 'Semáforo') + '</nav>' +
+      '<nav class="nav-escritorio" aria-label="Secciones">' + b('chats', 'Chats', n ? ' <span class="contador mini">' + n + '</span>' : '') + b('interesados', 'Nuevos interesados', nInt() ? ' <span class="contador mini">' + nInt() + '</span>' : '') + b('contactos', 'Contactos') + b('campanas', 'Campañas') + b('semaforo', 'Semáforo') + '</nav>' +
       '<div class="barra-der"><button class="icono-btn" data-accion="marco" aria-label="Pedirle a Marco que revise" title="Pedirle a Marco que revise">' + ICON.marco + '</button><button class="icono-btn" data-accion="notif" aria-label="Activar notificaciones" title="Activar notificaciones">' + ICON.campana + '</button>' +
       '<span class="quien">' + esc(E.sesion.nombre || E.sesion.correo) + '</span><button class="icono-btn" data-accion="salir" aria-label="Cerrar sesión" title="Cerrar sesión">' + ICON.salir + '</button></div></header>';
   }
@@ -367,6 +377,7 @@
     if (r === 'contactos') return vistaContactos();
     if (r === 'campanas') return vistaCampanas();
     if (r === 'semaforo') return vistaSemaforo();
+    if (r === 'interesados') return vistaInteresados();
     if (r.indexOf('chat/') === 0) return vistaChats(decodeURIComponent(r.slice(5)));
     return vistaChats('');
   }
@@ -958,11 +969,11 @@
     });
   }
   // Las fotos se achican (máx. 1600 px) para que suban rápido.
-  function comprimirFoto(file) {
+  function comprimirFoto(file, maxLado) {
     return new Promise(function (ok, mal) {
       var url = URL.createObjectURL(file), img = new Image();
       img.onload = function () {
-        var max = 1600, k = Math.min(1, max / Math.max(img.width, img.height));
+        var max = maxLado || 1600, k = Math.min(1, max / Math.max(img.width, img.height));
         var cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
         var s = cv.toDataURL('image/jpeg', 0.82);
@@ -1358,6 +1369,10 @@
     return '<div class="ficha-cab">' + avatar(c, 'grande') + '<div class="ficha-nombre">' + esc(nombreDe(c)) + '</div></div>' +
       '<div class="ficha-datos">' + datos.map(function (d) { var v = d[1] && d[1].href ? '<a href="' + esc(d[1].href) + '" target="_blank" rel="noopener">' + esc(d[1].txt) + '</a>' : esc(d[1]); return '<div class="fila-dato"><span>' + d[0] + '</span><b>' + v + '</b></div>'; }).join('') + '</div>' +
       '<a class="boton-sec ancho" href="https://wa.me/' + esc(c.telefono) + '" target="_blank" rel="noopener">Abrir en WhatsApp</a>' +
+      '<span class="rotulo">Conversación de seguimiento</span>' +
+      '<p class="nota" style="margin:0 0 8px">Sube aquí los screenshots de tu WhatsApp con este doctor. Quedan guardados para revisar el status.</p>' +
+      '<button type="button" class="boton ancho" data-subir-captura>📷 Subir conversación</button>' +
+      '<div class="ficha-datos" id="listaCapturas" style="margin-top:8px"><div class="fila-dato"><span>Cargando…</span><b></b></div></div>' +
       '<span class="rotulo">Asesor</span><div class="chips claros" style="margin-bottom:10px;flex-shrink:0;flex-wrap:wrap;min-height:34px">' + [['diego', 'Diego'], ['humberto', 'Humberto'], ['', 'Sin asignar']].map(function (a) { return '<button type="button" class="chip' + (asesorDe(c) === a[0] ? ' activo' : '') + '" data-asignar="' + a[0] + '">' + a[1] + '</button>'; }).join('') + '</div>' +
       marcoFichaHtml(c) +
       fichaMarco(c) +
@@ -1377,6 +1392,7 @@
       }, 900);
     };
     raiz.querySelector('[data-cambiar-etapa]').onclick = function () { elegirEtapa(c); };
+    enlazarCapturas(raiz, c);
     enlazarMarco(raiz, c);
     var b = raiz.querySelector('[data-baja]');
     if (b) b.onclick = function () { pedirBaja(c); };
@@ -1393,6 +1409,43 @@
       mr.disabled = true;
       api('marcoRetomar', c.telefono).then(function (nc) { c.perfil = nc.perfil; mr.remove(); toast('Marco vuelve a atender este chat'); pintarConv(false); })
         .catch(function (e) { toast(e.message, 'error'); mr.disabled = false; });
+    };
+  }
+  // ---------- Capturas de la conversación de seguimiento (WhatsApp Business del asesor, 30 nov)
+  function pintarCapturas(raiz, lista) {
+    var cont = raiz.querySelector('#listaCapturas'); if (!cont) return;
+    if (!lista.length) { cont.innerHTML = '<div class="fila-dato"><span>Todavía no hay capturas</span><b></b></div>'; return; }
+    cont.innerHTML = lista.map(function (x) {
+      var d = new Date(x.hora), cuando = d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) + ' · ' + hora(x.hora);
+      var ver = x.link && /^https:\/\//.test(x.link) ? '<a href="' + esc(x.link) + '" target="_blank" rel="noopener">Ver</a>' : '✓';
+      return '<div class="fila-dato"><span>' + esc(cuando) + ' · ' + esc(x.quien || '') + '</span><b>' + ver + '</b></div>';
+    }).join('');
+  }
+  function cargarCapturas(raiz, c) {
+    api('listarCapturas', c.telefono).then(function (l) { pintarCapturas(raiz, l || []); })
+      .catch(function () { var cont = raiz.querySelector('#listaCapturas'); if (cont) cont.innerHTML = '<div class="fila-dato"><span>No se pudieron cargar</span><b></b></div>'; });
+  }
+  function enlazarCapturas(raiz, c) {
+    var b = raiz.querySelector('[data-subir-captura]'); if (!b) return;
+    cargarCapturas(raiz, c);
+    b.onclick = function () {
+      elegirArchivo('image/*', false, function (fs) {
+        fs = fs.slice(0, 10);
+        var total = fs.length, hechas = 0, fallas = 0, txt = b.textContent;
+        b.disabled = true; b.textContent = 'Subiendo 0 de ' + total + '…';
+        fs.reduce(function (p, f) {
+          return p.then(function () {
+            return comprimirFoto(f, 2400).then(function (x) {
+              return api('guardarCaptura', c.telefono, { base64: x.base64, mime: x.mime, nombre: 'captura.jpg', dataUrl: DEMO ? x.dataUrl : undefined });
+            }).then(function () { hechas++; }, function () { fallas++; })
+              .then(function () { b.textContent = 'Subiendo ' + (hechas + fallas) + ' de ' + total + '…'; });
+          });
+        }, Promise.resolve()).then(function () {
+          b.disabled = false; b.textContent = txt;
+          toast(fallas ? hechas + ' guardadas, ' + fallas + ' no se pudieron subir' : (hechas === 1 ? 'Captura guardada ✓' : hechas + ' capturas guardadas ✓'), fallas ? 'error' : '');
+          cargarCapturas(raiz, c);
+        });
+      }, true);
     };
   }
   function pintarFicha(c) {
@@ -1767,6 +1820,128 @@
   }
 
   // ================================================================== SEMÁFORO
+  // ================================================================== NUEVOS INTERESADOS (30 nov · para Humberto y Diego)
+  // Doctores en etapa Interesado o Cita. "Nuevo" = todavía no lo has abierto tú (se recuerda en este teléfono).
+  function claveVistos() { return 'sc_int_vistos_' + String(E.sesion && E.sesion.correo || ''); }
+  function vistosInt() { try { return JSON.parse(localStorage.getItem(claveVistos()) || '{}'); } catch (e) { return {}; } }
+  function marcarVistoInt(tel) { var v = vistosInt(); v[tel] = Date.now(); try { localStorage.setItem(claveVistos(), JSON.stringify(v)); } catch (e) {} }
+  function listaInt() { return E.chats.filter(function (c) { return c.etapa === 'Interesado' || c.etapa === 'Cita'; }).sort(function (a, b) { return String(b.ultimaHora || '').localeCompare(String(a.ultimaHora || '')); }); }
+  function esNuevoInt(c, v) { return !(v || vistosInt())[c.telefono]; }
+  function nInt() { if (!E.sesion) return 0; var v = vistosInt(); return listaInt().filter(function (c) { return esNuevoInt(c, v); }).length; }
+  function textoSaludoInt(c) {
+    var y = yo(), quien = y ? y.corto : 'su asesor';
+    var trato = ((String(c.titulo || '').trim() || 'Dr(a).') + ' ' + (c.apellido || c.nombre || '')).trim();
+    return 'Hola ' + trato + ', buen día. Soy ' + quien + ', asesor de Médica Country. Le escribo porque nos pidió información de los consultorios en Country Club. ¿Le comparto los detalles y el plan de pagos?';
+  }
+  function chatPorTelInt(tel) { return E.chats.filter(function (x) { return x.telefono === tel; })[0]; }
+  // Arma la conversación (la del número oficial) como texto para mandártela a tu WhatsApp.
+  function textoConvInt(c, msgs) {
+    var lineas = (msgs || []).filter(function (m) { return m.texto || m.tipo; }).slice(-40).map(function (m) {
+      var d = new Date(m.hora), cuando = isNaN(d) ? '' : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) + ' ' + hora(m.hora);
+      var quien = m.direccion === 'salida' ? 'Nosotros' : 'Doctor';
+      var t = String(m.texto || '').trim() || (m.tipo === 'plantilla' ? '(plantilla)' : '(' + (m.tipo || 'mensaje') + ')');
+      if (m.tipo === 'plantilla' && t.length > 160) t = t.slice(0, 160) + '…';
+      if (m.tipo === 'button' || m.tipo === 'interactive') t = 'Tocó el botón: ' + t;
+      return '[' + cuando + '] ' + quien + ': ' + t;
+    });
+    var cab = 'Conversación con ' + nombreDe(c) + (c.especialidad ? ' · ' + c.especialidad : '') + '\nTel: +' + c.telefono + '\nEtapa: ' + c.etapa + '\n\n';
+    var txt = cab + (lineas.length ? lineas.join('\n\n') : '(Sin mensajes todavía)');
+    if (txt.length > 3500) txt = cab + '…\n\n' + txt.slice(txt.length - (3400 - cab.length));
+    return txt;
+  }
+  function convAMiWhatsApp(c, b) {
+    var antes = b.textContent; b.disabled = true; b.textContent = 'Cargando…';
+    var cv = E.convs[c.telefono];
+    var p = cv && cv._t && Date.now() - cv._t < 60000 ? Promise.resolve(cv) : api('sincronizar', c.telefono).then(function (d) { if (d && d.conv) { d.conv._t = Date.now(); E.convs[c.telefono] = d.conv; } return d && d.conv; });
+    p.then(function (conv) {
+      b.disabled = false; b.textContent = antes;
+      var txt = textoConvInt(c, conv && conv.mensajes);
+      abrirHoja('<h2 class="hoja-titulo">Conversación con ' + esc(nombreDe(c)) + '</h2>' +
+        '<p class="hoja-texto">Se abre tu WhatsApp: elige tu propio chat (el que dice «Tú») o a quien se la quieras pasar, y envía.</p>' +
+        '<div style="max-height:40vh;overflow:auto;white-space:pre-wrap;background:#F3F6F4;border-radius:12px;padding:10px 12px;font-size:13px;color:#3F4A45;margin-bottom:12px">' + esc(txt) + '</div>' +
+        '<div class="hoja-botones"><a class="boton" style="display:flex;align-items:center;justify-content:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(txt) + '">Mandar a mi WhatsApp</a>' +
+        '<button type="button" class="boton-sec" data-copiar-conv>Copiar texto</button></div>', function (h) {
+          var bc = h.querySelector('[data-copiar-conv]');
+          if (bc) bc.onclick = function () { (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { toast('Copiado ✓'); }, function () { toast('No se pudo copiar', 'error'); }); };
+        });
+    }).catch(function (e) { b.disabled = false; b.textContent = antes; toast(e.message, 'error'); });
+  }
+  // Sube screenshots del WhatsApp del asesor directo desde la tarjeta (mismo guardado que la ficha).
+  function subirFotosInt(c, b) {
+    elegirArchivo('image/*', false, function (fs) {
+      fs = fs.slice(0, 10);
+      var total = fs.length, hechas = 0, fallas = 0, txt = b.textContent;
+      b.disabled = true; b.textContent = 'Subiendo 0 de ' + total + '…';
+      fs.reduce(function (p, f) {
+        return p.then(function () {
+          return comprimirFoto(f, 2400).then(function (x) {
+            return api('guardarCaptura', c.telefono, { base64: x.base64, mime: x.mime, nombre: 'captura.jpg', dataUrl: DEMO ? x.dataUrl : undefined });
+          }).then(function () { hechas++; }, function () { fallas++; })
+            .then(function () { b.textContent = 'Subiendo ' + (hechas + fallas) + ' de ' + total + '…'; });
+        });
+      }, Promise.resolve()).then(function () {
+        b.disabled = false; b.textContent = txt;
+        toast(fallas ? hechas + ' guardadas, ' + fallas + ' no se pudieron subir' : (hechas === 1 ? 'Foto guardada ✓' : hechas + ' fotos guardadas ✓'), fallas ? 'error' : '');
+        contarFotosInt(c.telefono, true);
+      });
+    }, true);
+  }
+  function contarFotosInt(tel, forzar) {
+    E.fotosInt = E.fotosInt || {};
+    var guardado = E.fotosInt[tel];
+    var p = !forzar && guardado && Date.now() - guardado.t < 300000 ? Promise.resolve(guardado.l) : api('listarCapturas', tel).then(function (l) { E.fotosInt[tel] = { t: Date.now(), l: l || [] }; return l; });
+    p.then(function (l) {
+      var n = (l || []).length, s = app.querySelector('[data-int-nfotos="' + tel + '"]'); if (!s) return;
+      s.textContent = n ? '📷 ' + n + (n === 1 ? ' foto' : ' fotos') + ' de seguimiento · última ' + horaCorta(l[0].hora) + (l[0].quien ? ' (' + l[0].quien + ')' : '') : '';
+    }).catch(function () {});
+  }
+  function vistaInteresados() {
+    E.telSel = ''; E.vista = 'interesados';
+    if (!E.filtroInt) E.filtroInt = 'Nuevos';
+    function dibujar() {
+      if (seccion() !== 'interesados') return;
+      var v = vistosInt(), y = yo(), todos = listaInt();
+      var nuevos = todos.filter(function (c) { return esNuevoInt(c, v); });
+      var mios = y ? todos.filter(function (c) { return asesorDe(c) === y.id; }) : [];
+      var l = E.filtroInt === 'Nuevos' ? nuevos : E.filtroInt === 'Míos' ? mios : todos;
+      var chips = '<div class="chips claros" style="flex-wrap:wrap">' + [['Nuevos', nuevos.length]].concat(y ? [['Míos', mios.length]] : []).concat([['Todos', todos.length]]).map(function (x) {
+        return '<button type="button" class="chip' + (E.filtroInt === x[0] ? ' activo' : '') + '" data-fint="' + x[0] + '">' + x[0] + ' · ' + x[1] + '</button>';
+      }).join('') + '</div>';
+      var tarjetas = !E.listos.chats && !todos.length ? '<p class="nota">Cargando…</p>' : !l.length ? '<p class="vacio">' + (E.filtroInt === 'Nuevos' ? 'No hay interesados nuevos. 👌' : 'No hay interesados aquí.') + '</p>' :
+        l.map(function (c) {
+          var nuevo = esNuevoInt(c, v), as = asesorDe(c);
+          return '<section class="tarjeta" style="gap:10px' + (nuevo ? ';box-shadow:inset 4px 0 0 var(--verde),var(--sombra)' : '') + '">' +
+            '<div style="display:flex;gap:12px;align-items:center">' + avatar(c) + '<div style="min-width:0;flex:1"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(nombreDe(c)) + tempIcono(c) + '</b><span class="nota" style="margin:0;white-space:nowrap">' + esc(horaCorta(c.ultimaHora)) + '</span></div>' +
+            '<div class="nota" style="margin:2px 0 0">' + esc([c.especialidad, c.etapa, as ? '👤 ' + (NOMBRE_ASESOR[as] || as) : 'Sin asesor'].filter(Boolean).join(' · ')) + (nuevo ? ' · <b style="color:var(--verde)">Nuevo</b>' : '') + '</div></div></div>' +
+            (c.ultimoMsg ? '<div style="background:#F3F6F4;border-radius:10px;padding:8px 10px;font-size:14px;color:#3F4A45">«' + esc(c.ultimoMsg) + '»</div>' : '') +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+            '<button type="button" class="boton-sec" style="height:auto;min-height:40px;padding:8px 10px" data-int-conv="' + esc(c.telefono) + '">📲 Conversación a mi WhatsApp</button>' +
+            '<button type="button" class="boton-sec" style="height:auto;min-height:40px;padding:8px 10px" data-int-fotos="' + esc(c.telefono) + '">📷 Subir fotos del seguimiento</button>' +
+            '<a class="boton-sec" target="_blank" rel="noopener" data-int-wa="' + esc(c.telefono) + '" href="https://wa.me/' + esc(c.telefono) + '?text=' + encodeURIComponent(textoSaludoInt(c)) + '">💬 Escribirle</a>' +
+            '<a class="boton-sec" href="#chat/' + esc(c.telefono) + '" data-int-ver="' + esc(c.telefono) + '">Ver chat y ficha</a>' +
+            (y && as !== y.id ? '<button type="button" class="boton-sec" style="grid-column:1/-1" data-int-tomar="' + esc(c.telefono) + '">Me lo quedo</button>' : '') + '</div>' +
+            '<span class="nota" style="margin:0" data-int-nfotos="' + esc(c.telefono) + '"></span></section>';
+        }).join('');
+      var cuerpo = '<p class="nota" style="margin:0">Los doctores que pidieron información. «Conversación a mi WhatsApp» te manda lo que ya platicó con nosotros. «Subir fotos» guarda los screenshots de tu seguimiento.</p>' + chips + tarjetas;
+      if (esCompu()) app.innerHTML = barraEscritorio() + '<div class="contenido"><div class="pagina angosta"><h1>Nuevos interesados</h1>' + cuerpo + '</div></div>';
+      else app.innerHTML = '<header class="barra"><h1>Nuevos interesados</h1></header><div class="contenido"><div class="pagina">' + cuerpo + '</div></div>' + tabs();
+      enlazarComunes();
+      app.querySelectorAll('[data-fint]').forEach(function (b) { b.onclick = function () { E.filtroInt = b.getAttribute('data-fint'); dibujar(); }; });
+      app.querySelectorAll('[data-int-wa],[data-int-ver]').forEach(function (a) { a.addEventListener('click', function () { marcarVistoInt(a.getAttribute('data-int-wa') || a.getAttribute('data-int-ver')); if (a.hasAttribute('data-int-wa')) setTimeout(dibujar, 300); }); });
+      app.querySelectorAll('[data-int-conv]').forEach(function (b) { b.onclick = function () { var c = chatPorTelInt(b.getAttribute('data-int-conv')); if (c) { marcarVistoInt(c.telefono); convAMiWhatsApp(c, b); } }; });
+      app.querySelectorAll('[data-int-fotos]').forEach(function (b) { b.onclick = function () { var c = chatPorTelInt(b.getAttribute('data-int-fotos')); if (c) { marcarVistoInt(c.telefono); subirFotosInt(c, b); } }; });
+      app.querySelectorAll('[data-int-tomar]').forEach(function (b) { b.onclick = function () {
+        var tel = b.getAttribute('data-int-tomar'), c = E.chats.filter(function (x) { return x.telefono === tel; })[0]; if (!c) return;
+        b.disabled = true;
+        api('asignarAsesor', tel, y.id).then(function (nc) { c.perfil = nc.perfil; marcarVistoInt(tel); toast('Ahora es tuyo: ' + nombreDe(c)); dibujar(); })
+          .catch(function (e) { b.disabled = false; toast(e.message, 'error'); });
+      }; });
+    }
+    E.pintarInt = function () { dibujar(); app.querySelectorAll('[data-int-nfotos]').forEach(function (s) { contarFotosInt(s.getAttribute('data-int-nfotos')); }); };
+    E.pintarInt();
+    sincronizar().then(function () { E.pintarInt(); }).catch(function () {});
+  }
+
   function vistaSemaforo() {
     E.telSel = ''; E.vista = 'semaforo';
     function dibujar() {
@@ -2208,7 +2383,7 @@
   if (E.sesion) cargarCache();
   pintar();
   // Con la app abierta, revisa si hay mensajes nuevos cada 12 s (y al volver a la app).
-  setInterval(function () { if (E.sesion && !document.hidden && seccion() === 'chats') sincronizar(); }, 12000);
+  setInterval(function () { if (E.sesion && !document.hidden && (seccion() === 'chats' || seccion() === 'interesados')) sincronizar().then(function () { if (seccion() === 'interesados' && E.pintarInt) E.pintarInt(); }); }, 12000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && E.sesion) sincronizar(); });
   // El contador de "puedes escribirle libre por…" se actualiza cada minuto.
   setInterval(function () { if (E.telSel && $('avisoVentana')) pintarConv(false); }, 60000);
