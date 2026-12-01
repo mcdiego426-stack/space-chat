@@ -1833,7 +1833,7 @@
     var trato = ((String(c.titulo || '').trim() || 'Dr(a).') + ' ' + (c.apellido || c.nombre || '')).trim();
     return 'Hola ' + trato + ', buen día. Soy ' + quien + ', asesor de Médica Country. Le escribo porque nos pidió información de los consultorios en Country Club. ¿Le comparto los detalles y el plan de pagos?';
   }
-  function chatPorTelInt(tel) { return E.chats.filter(function (x) { return x.telefono === tel; })[0]; }
+  function chatPorTelInt(tel) { return E.chats.filter(function (x) { return String(x.telefono) === String(tel); })[0]; }
   // Arma la conversación (la del número oficial) como texto para mandártela a tu WhatsApp.
   function textoConvInt(c, msgs) {
     var lineas = (msgs || []).filter(function (m) { return m.texto || m.tipo; }).slice(-40).map(function (m) {
@@ -1931,7 +1931,7 @@
       app.querySelectorAll('[data-int-conv]').forEach(function (b) { b.onclick = function () { var c = chatPorTelInt(b.getAttribute('data-int-conv')); if (c) { marcarVistoInt(c.telefono); convAMiWhatsApp(c, b); } }; });
       app.querySelectorAll('[data-int-fotos]').forEach(function (b) { b.onclick = function () { var c = chatPorTelInt(b.getAttribute('data-int-fotos')); if (c) { marcarVistoInt(c.telefono); subirFotosInt(c, b); } }; });
       app.querySelectorAll('[data-int-tomar]').forEach(function (b) { b.onclick = function () {
-        var tel = b.getAttribute('data-int-tomar'), c = E.chats.filter(function (x) { return x.telefono === tel; })[0]; if (!c) return;
+        var tel = b.getAttribute('data-int-tomar'), c = chatPorTelInt(tel); if (!c) return; tel = c.telefono;
         b.disabled = true;
         api('asignarAsesor', tel, y.id).then(function (nc) { c.perfil = nc.perfil; marcarVistoInt(tel); toast('Ahora es tuyo: ' + nombreDe(c)); dibujar(); })
           .catch(function (e) { b.disabled = false; toast(e.message, 'error'); });
