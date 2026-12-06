@@ -969,18 +969,52 @@
     });
   }
   // Las fotos se achican (máx. 1600 px) para que suban rápido.
-  function comprimirFoto(file, maxLado) {
+  // Achica una foto (máx. 1600 px) y dice de qué tamaño quedó.
+  function achicarFoto(file) {
     return new Promise(function (ok, mal) {
       var url = URL.createObjectURL(file), img = new Image();
       img.onload = function () {
-        var max = maxLado || 1600, k = Math.min(1, max / Math.max(img.width, img.height));
-        var cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
-        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
-        var s = cv.toDataURL('image/jpeg', 0.82);
-        ok({ dataUrl: s, base64: s.slice(s.indexOf(',') + 1), mime: 'image/jpeg', nombre: 'foto.jpg' });
+        var listo = function () {
+          var w = img.naturalWidth || img.width, al = img.naturalHeight || img.height;
+          var k = Math.min(1, 1600 / Math.max(w, al, 1));
+          var cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(al * k));
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+          var s = cv.toDataURL('image/jpeg', 0.82), ancho = cv.width, alto = cv.height;
+          cv.width = cv.height = 0; // libera la memoria del celular antes de la siguiente foto
+          ok({ dataUrl: s, base64: s.slice(s.indexOf(',') + 1), mime: 'image/jpeg', nombre: 'foto.jpg', ancho: ancho, alto: alto });
+        };
+        if (img.decode) img.decode().then(listo, listo); else listo();   // espera a que la foto esté completa
       };
       img.onerror = function () { URL.revokeObjectURL(url); mal(new Error('No se pudo abrir la foto')); };
       img.src = url;
+    });
+  }
+  // Una foto "sana" tiene un tamaño razonable; si el celular entrega un puntito (5 × 3 px), no se manda.
+  function fotoSana(f) { return !!f && f.ancho >= 200 && f.alto >= 100 && f.base64.length > 6000; }
+  // Prepara la foto: si sale diminuta, lo intenta otra vez; si sigue mal, usa la foto original (si WhatsApp la acepta);
+  // si tampoco se puede, avisa y NO la manda.
+  function comprimirFoto(file) {
+    return achicarFoto(file).catch(function () { return null; }).then(function (f) {
+      if (fotoSana(f)) return f;
+      return new Promise(function (r) { setTimeout(r, 500); }).then(function () { return achicarFoto(file); }).catch(function () { return null; });
+    }).then(function (f) {
+      if (fotoSana(f)) return f;
+      var tipo = String(file.type || '').toLowerCase();
+      if ((tipo === 'image/jpeg' || tipo === 'image/png') && file.size > 6000 && file.size <= 5 * 1024 * 1024) {
+        return leerBase64(file).then(function (o) { return { dataUrl: o.dataUrl, base64: o.base64, mime: tipo, nombre: tipo === 'image/png' ? 'foto.png' : 'foto.jpg', original: true }; });
+      }
+      throw new Error('Una foto no se pudo preparar bien y no se mandó. Vuelve a elegirla.');
+    });
+  }
+  // Varias fotos: se preparan UNA POR UNA (no todas a la vez) para no quedarse sin memoria en el celular.
+  function prepararEnFila(files) {
+    var listas = [], fallas = 0;
+    return files.reduce(function (p, file) {
+      return p.then(function () { return comprimirFoto(file).then(function (f) { listas.push(f); }, function () { fallas++; }); });
+    }, Promise.resolve()).then(function () {
+      if (fallas) toast(fallas === 1 ? '1 foto no se pudo preparar bien y no se va a mandar.' : fallas + ' fotos no se pudieron preparar bien y no se van a mandar.', 'error');
+      if (!listas.length) throw new Error('No se pudo preparar ninguna foto. Inténtalo de nuevo.');
+      return listas;
     });
   }
   function hojaEnviar(html, alEnviar) {
@@ -1006,7 +1040,7 @@
     if (files.length === 1) return prepararFoto(files[0]);
     var tel = E.telSel;
     if (files.length > 10) { toast('Máximo 10 fotos a la vez: mando las primeras 10'); files = files.slice(0, 10); }
-    Promise.all(files.map(comprimirFoto)).then(function (fotos) {
+    prepararEnFila(files).then(function (fotos) {
       hojaEnviar('<h2 class="hoja-titulo">Mandar ' + fotos.length + ' fotos</h2><div class="vista-fotos">' + fotos.map(function (f) { return '<img src="' + f.dataUrl + '" alt="Foto">'; }).join('') + '</div>' +
         '<label class="oculto" for="pieFoto">Comentario</label><input id="pieFoto" class="campo" placeholder="Comentario para la primera foto (opcional)">', function (h) {
         var pie = h.querySelector('#pieFoto').value.trim(), cola = Promise.resolve();
