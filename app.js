@@ -465,6 +465,8 @@
       '@keyframes scSale{from{transform:none}to{transform:translateX(100%)}}' +
       '@keyframes scDetras{from{transform:translateX(-22%);opacity:.6}to{transform:none;opacity:1}}' +
       '.sc-lado{animation:scLado .17s ease-out both}' +
+      '@keyframes scFondo{from{transform:none;opacity:1}to{transform:translateX(-25%);opacity:.55}}' +
+      '.sc-fondo{position:fixed;z-index:40;pointer-events:none;overflow:hidden;animation:scFondo .26s cubic-bezier(.2,.8,.2,1) both}.sc-encima{position:relative;z-index:60}' +
       '.sc-detras{animation:scDetras .24s cubic-bezier(.2,.8,.2,1) both}' +
       '.sc-sale{position:fixed;z-index:50;pointer-events:none;animation:scSale .24s cubic-bezier(.4,0,.6,1) both;box-shadow:-8px 0 24px rgba(0,0,0,.12);overflow:hidden}' +
       '.barra>h1{min-height:42px;display:flex;align-items:center;margin:0}.barra-fila{min-height:42px}' +
@@ -503,7 +505,20 @@
       if (mmFoto) mmFoto.scrollTop = top;
       setTimeout(function () { foto.remove(); }, 320);
     }
+    // Entrar a un chat (o al de Marco) en el celular: "foto" de la pantalla anterior debajo, que se recorre a la izquierda.
+    var fondo = null;
+    if (!compu && !sinMov && deA !== 'chat' && aB === 'chat' && app.firstElementChild) {
+      var ra = app.getBoundingClientRect();
+      fondo = app.cloneNode(true); fondo.removeAttribute('id');
+      Array.prototype.forEach.call(fondo.querySelectorAll('[id]'), function (x) { x.removeAttribute('id'); });
+      var scs = scrollerDe(), topS = scs ? scs.scrollTop : 0;
+      fondo.className = 'sc-fondo'; fondo.style.cssText = 'left:' + ra.left + 'px;top:' + ra.top + 'px;width:' + ra.width + 'px;height:' + ra.height + 'px;display:flex;flex-direction:column;background:var(--fondo,#fff)';
+      document.body.appendChild(fondo);
+      if (topS) { var l2 = fondo.querySelector('.contenido, .blanco'); if (l2) l2.scrollTop = topS; }
+      setTimeout(function () { fondo.remove(); }, 320);
+    }
     var res = pintarYa();
+    if (fondo) { var nuevo = $('panelConv') || $('eqPanel'); if (nuevo) { nuevo.classList.add('sc-encima'); setTimeout(function () { nuevo.classList.remove('sc-encima'); }, 340); } }
     if (!sinMov) {
       if (foto) Array.prototype.forEach.call(app.children, function (el) { if (!el.classList.contains('tabs')) { el.classList.remove('sc-detras'); void el.offsetWidth; el.classList.add('sc-detras'); } });
       else if (tipo === 'lado') Array.prototype.forEach.call(app.children, function (el) {
@@ -2199,7 +2214,20 @@
   function vistaInteresados() {
     E.telSel = ''; E.vista = 'interesados';
     if (!E.filtroInt) E.filtroInt = 'Nuevos';
+    var dibujarT = null, yaDibujo = false;
+    // Primera vez al instante; si luego llegan varios datos seguidos, se vuelve a dibujar una sola vez.
     function dibujar() {
+      if (!yaDibujo) { yaDibujo = true; return dibujarYa(); }
+      clearTimeout(dibujarT);
+      dibujarT = setTimeout(function () {
+        if (seccion() !== 'interesados') return;
+        // Se vuelve a dibujar sin perder hasta dónde bajaste.
+        var sc = scrollerDe(), top = sc ? sc.scrollTop : 0;
+        dibujarYa();
+        var sc2 = scrollerDe(); if (sc2 && top) sc2.scrollTop = top;
+      }, 800);
+    }
+    function dibujarYa() {
       if (seccion() !== 'interesados') return;
       var v = vistosInt(), y = yo(), todos = listaInt();
       var nuevos = todos.filter(function (c) { return esNuevoInt(c, v); });
