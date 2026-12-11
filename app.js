@@ -1639,7 +1639,7 @@
       h.querySelector('[data-r="si"]').onclick = function () {
         var motivo = h.querySelector('#mpMotivo').value.trim(), tel = c.telefono, bt = this;
         bt.disabled = true; bt.textContent = 'Pausando…';
-        api('pausarMarco', c.id || c.telefono, elegido, motivo).then(function (r) {
+        api('pausarMarco', c.telefono || c.id, elegido, motivo).then(function (r) {
           cerrarHoja(); ponerPausaLocal(tel, (r && r.pausa) || elegido); trasCambioPausa(tel);
           toast('Listo: Marco en pausa con ' + nombreDe(c));
         }).catch(function (e) { bt.disabled = false; bt.textContent = '⏸ Pausar a Marco'; toast('No se pudo pausar: ' + e.message, 'error'); });
@@ -1649,7 +1649,7 @@
   function activarMarcoEn(c, btn) {
     if (!c) return;
     var tel = c.telefono; if (btn) { btn.disabled = true; btn.textContent = 'Activando…'; }
-    api('retomarMarco', c.id || c.telefono).then(function () {
+    api('retomarMarco', c.telefono || c.id).then(function () {
       ponerPausaLocal(tel, ''); trasCambioPausa(tel);
       toast('Listo: Marco vuelve a atender a ' + nombreDe(c));
     }).catch(function (e) { if (btn) { btn.disabled = false; btn.textContent = '▶ Activar a Marco'; } toast('No se pudo activar: ' + e.message, 'error'); });
