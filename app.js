@@ -476,11 +476,11 @@
     document.head.appendChild(st);
   })();
   var rutaPintada = null, scrollGuardado = {};
-  function claveSeccion(r) { return r.indexOf('chat/') === 0 ? 'chat' : r; }
+  function claveSeccion(r) { return r.indexOf('chat/') === 0 || (r === 'equipo' && !esCompu()) ? 'chat' : r; }
   function scrollerDe() { return $('listaChats') || $('listaC') || app.querySelector('.contenido'); }
   function pintar() {
     var r = E.sesion ? ruta() : 'login', antes = rutaPintada;
-    rutaPintada = r;
+    rutaPintada = r; E.rutaAnterior = antes;
     var cambio = antes !== null && antes !== r && E.sesion;
     if (!cambio) return pintarYa();
     var deA = claveSeccion(antes), aB = claveSeccion(r), compu = esCompu();
@@ -490,7 +490,7 @@
     var tipo = deA === 'chat' && aB !== 'chat' && !compu ? 'salir' : (deA !== 'chat' && aB !== 'chat' ? 'lado' : '');
     if (compu && (deA === 'chat' || aB === 'chat') && deA !== aB && (deA === 'chats' || aB === 'chats')) tipo = '';
     // Regresar del chat: una "foto" del chat se desliza a la derecha encima de la lista.
-    var foto = null, pc = $('panelConv');
+    var foto = null, pc = $('panelConv') || $('eqPanel');
     if (tipo === 'salir' && pc && !sinMov && !/100%/.test(pc.style.transform || '')) {
       var rc = pc.getBoundingClientRect(), mm = $('mensajes'), top = mm ? mm.scrollTop : 0;
       foto = pc.cloneNode(true);
@@ -2296,10 +2296,48 @@
         medio + txt + '<span class="meta">' + (m.pendiente ? (a ? 'Subiendo…' : 'Enviando…') : hora(m.hora)) + '</span></div>';
     });
     var ult = E.eq.lista[E.eq.lista.length - 1];
-    if (ult && ult.quien !== 'Marco' && !ult.pendiente && Date.now() - ult.hora < 5 * 60000) html += '<div class="aviso-centro" style="text-transform:none">Marco contesta en 1 o 2 minutos…</div>';
+    if (marcoPensando()) html += '<div class="globo entrada eq-escribiendo" aria-label="Marco está escribiendo"><span class="marca">🤖 Marco</span><span class="eq-puntos"><i></i><i></i><i></i></span></div>';
     return html;
   }
+  // ¿Marco está pensando? Cuando el último mensaje es tuyo o de Humberto (y no es un aviso de pausa), de hace menos de 5 minutos.
+  function marcoPensando() {
+    var u = E.eq.lista[E.eq.lista.length - 1];
+    return !!(u && u.quien !== 'Marco' && !u.pendiente && Date.now() - u.hora < 5 * 60000 && !/^[⏸▶]/.test(String(u.texto || '')));
+  }
+  function volverDeEquipo() {
+    var antes = E.rutaAnterior;
+    if (antes && antes !== 'equipo' && history.length > 1) history.back(); else ir('chats');
+  }
+  (function () {
+    var st = document.createElement('style');
+    st.textContent = '.eq-panel{flex:1;min-height:0;display:flex;flex-direction:column;width:100%;background:var(--chat,#efeae2)}' +
+      '@keyframes scEqEntra{from{transform:translateX(100%)}to{transform:none}}.eq-entra{animation:scEqEntra .26s cubic-bezier(.2,.8,.2,1) both}' +
+      '.barra.eq-barra{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;text-align:left;gap:6px;padding-left:6px;flex-wrap:nowrap}.eq-barra .eq-volver{color:inherit;flex:none}' +
+      '.eq-quien{display:flex;align-items:center;gap:10px;min-width:0}.eq-avatar{width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;font-size:20px;flex:none}' +
+      '.eq-textos{display:flex;flex-direction:column;min-width:0;line-height:1.2}.eq-textos b{font-size:17px}.eq-textos small{font-size:12.5px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.eq-escribiendo{display:inline-flex;flex-direction:column;min-width:74px}' +
+      '.eq-puntos{display:inline-flex;gap:5px;padding:6px 2px 2px}.eq-puntos i{width:8px;height:8px;border-radius:50%;background:#8a9a93;display:block;animation:scPunto 1.2s infinite ease-in-out}' +
+      '.eq-puntos i:nth-child(2){animation-delay:.15s}.eq-puntos i:nth-child(3){animation-delay:.3s}' +
+      '@keyframes scPunto{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-5px);opacity:1}}' +
+      '@media (prefers-reduced-motion: reduce){.eq-entra{animation:none}.eq-puntos i{animation:none;opacity:.7}}';
+    document.head.appendChild(st);
+    // Deslizar desde la orilla izquierda en el chat con Marco = regresar (como en los chats).
+    var x0 = null, y0 = 0;
+    document.addEventListener('touchstart', function (e) { var t = e.touches[0]; x0 = (!esCompu() && E.vista === 'equipo' && $('eqPanel') && t.clientX < 28) ? t.clientX : null; y0 = t.clientY; }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (x0 === null) return; var t = e.touches[0], dx = t.clientX - x0, p = $('eqPanel');
+      if (Math.abs(t.clientY - y0) > 40 && dx < 30) { x0 = null; if (p) p.style.transform = ''; return; }
+      if (p && dx > 0) { p.classList.remove('eq-entra'); p.style.transform = 'translateX(' + dx + 'px)'; }
+    }, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      if (x0 === null) return; var dx = e.changedTouches[0].clientX - x0, p = $('eqPanel'); x0 = null; if (!p) return;
+      p.style.transition = 'transform .15s ease';
+      if (dx > 90) { p.style.transform = 'translateX(100%)'; setTimeout(volverDeEquipo, 140); }
+      else { p.style.transform = ''; setTimeout(function () { p.style.transition = ''; }, 160); }
+    }, { passive: true });
+  })();
   function pintarMsgsEquipo() {
+    var est = $('eqEstado'); if (est) est.textContent = marcoPensando() ? 'escribiendo…' : 'Chat interno con Marco';
     var mm = $('eqMsgs'); if (!mm) return;
     var abajo = mm.scrollHeight - mm.scrollTop - mm.clientHeight < 80 || !E.eq.pintado;
     mm.innerHTML = globosEquipo(); E.eq.pintado = true;
@@ -2390,7 +2428,10 @@
     if (esCompu()) app.innerHTML = barraEscritorio() + '<div style="flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:820px;margin:0 auto;background:var(--chat)">' +
       '<div style="padding:10px 12px 0;display:flex;justify-content:center">' + nota + '</div><div class="mensajes" id="eqMsgs"></div>' + caja + '</div>';
     else {
-      app.innerHTML = '<header class="barra"><h1>Equipo · Marco</h1></header><div class="mensajes" id="eqMsgs" style="background:var(--chat)"></div>' + caja + tabs();
+      app.innerHTML = '<div class="eq-panel eq-entra" id="eqPanel"><header class="barra eq-barra"><button type="button" class="icono-btn eq-volver" id="eqVolver" aria-label="Regresar">' + ICON.atras + '</button>' +
+        '<div class="eq-quien"><span class="eq-avatar">🤖</span><span class="eq-textos"><b>Marco · Equipo</b><small id="eqEstado">Chat interno con Marco</small></span></div></header>' +
+        '<div class="mensajes" id="eqMsgs" style="background:var(--chat)"></div>' + caja + '</div>';
+      $('eqVolver').onclick = volverDeEquipo;
       // En el celular las pestañas flotan abajo: la caja de escribir se sube para que no quede tapada.
       var medirEq = function () { var f = $('eqForm'), tb = app.querySelector('.tabs'); if (!f || !tb) return; var t = tb.getBoundingClientRect(), a = app.getBoundingClientRect(); f.style.setProperty('--eq-tabs', (t.height ? Math.max(0, Math.round(a.bottom - t.top + 4)) : 0) + 'px'); };
       medirEq(); setTimeout(medirEq, 300);
