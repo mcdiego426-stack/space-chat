@@ -105,11 +105,20 @@
     clearTimeout(guardarCache._t);
     guardarCache._t = setTimeout(function () {
       try {
-        var tels = Object.keys(E.convs).sort(function (a, b) { return (E.convs[b]._t || 0) - (E.convs[a]._t || 0); }).slice(0, 40), convs = {};
+        var tels = Object.keys(E.convs).sort(function (a, b) { return (E.convs[b]._t || 0) - (E.convs[a]._t || 0); }).slice(0, 15), convs = {};
         tels.forEach(function (t) { convs[t] = E.convs[t]; });
-        localStorage.setItem(CLAVE_CACHE, JSON.stringify({ correo: E.sesion && E.sesion.correo, chats: E.chats, contactos: E.contactos, convs: convs }, function (k, v) { return k === 'local' || k === '_reenviar' ? undefined : v; }));
+        localStorage.setItem(CLAVE_CACHE, JSON.stringify({ correo: E.sesion && E.sesion.correo, chats: E.chats, contactos: E.contactos, convs: convs }, function (k, v) { if (k === 'local' || k === '_reenviar') return undefined;
+          // Lo de arriba: solo lo más reciente (el resto llega del cerebro en segundos). Antes se guardaban ~2.7 MB cada vez.
+          if (this && this.chats !== undefined && this.convs !== undefined) {
+            if (k === 'chats' && v && v.length > 300) return v.slice(0, 300);
+            if (k === 'contactos' && v && v.length > 400) return v.slice(0, 400);
+            return v;
+          }
+          // De cada contacto no se guardan las partes largas que la lista no usa (llegan completas al abrir).
+          if (k === 'notas' || k === 'link' || k === 'creado' || k === 'fuenteCorreo' || k === 'instagram' || k === 'whatsapp' || (k === 'correo' && this && this.telefono !== undefined)) return undefined;
+          return v; }));
       } catch (e) {}
-    }, 400);
+    }, 2500);
   }
 
   // ------------------------------------------------------------------ conexión con el cerebro
@@ -556,10 +565,27 @@
     var s = ''; for (var i = 0; i < n; i++) s += '<div class="fila esqueleto"><div class="avatar"></div><div class="fila-info"><span class="linea l1"></span><span class="linea l2"></span></div></div>';
     return s;
   }
+  // Al acercarte al final de la lista de chats, se agregan 100 más.
+  var cargandoMasChats = false;
+  document.addEventListener('scroll', function (e) {
+    var l = e.target;
+    if (cargandoMasChats || !l || l.id !== 'listaChats' || !$('masChats')) return;
+    if (l.scrollHeight - l.scrollTop - l.clientHeight > 1200) return;
+    cargandoMasChats = true;
+    requestAnimationFrame(function () {
+      E.mostrarChats = Math.max(E.mostrarChats || 60, 60) + 100;
+      var st = l.scrollTop; l.innerHTML = listaChatsHtml(); l.scrollTop = st;
+      cargandoMasChats = false;
+    });
+  }, true);
   function listaChatsHtml() {
     if (!E.listos.chats && !E.chats.length) return esqueletoLista(7);
     var l = chatsFiltrados();
-    if (l.length) return l.map(function (c) { return filaChat(c, c.telefono === E.telSel); }).join('');
+    if (l.length) {
+      // Se dibujan por partes (como WhatsApp): primero 60 y más conforme bajas. Antes se dibujaban todos (más de 1,000) cada vez.
+      var n = Math.max(E.mostrarChats || 60, 60), vis = l.slice(0, n);
+      return vis.map(function (c) { return filaChat(c, c.telefono === E.telSel); }).join('') + (l.length > n ? '<div class="mas" id="masChats">Cargando más chats…</div>' : '');
+    }
     if (E.buscaChat) return '<p class="vacio">No hay chats con «' + esc(E.buscaChat) + '».<br><a href="#contactos" data-buscar-contacto style="color:var(--verde);font-weight:600">Buscarlo en Contactos →</a></p>';
     if (E.filtroChat !== 'Todos') return '<p class="vacio">No hay chats con ese filtro.</p>';
     if (!enMarco()) return '<p class="vacio">Todavía no tienes doctores asignados.<br>Marco te los pasa cuando agendan cita contigo.</p>';
@@ -1771,6 +1797,14 @@
     return '<a class="fila" href="#chat/' + esc(c.telefono) + '">' + avatar(c) + '<div class="fila-info"><span class="nombre">' + esc(nombreDe(c)) + '</span><span class="sub">' + esc([c.especialidad, c.ciudad].filter(Boolean).join(' · ') || telBonito(c.telefono)) + '</span>' +
       '<span class="etapa t-' + esc(c.etapa) + '">' + esc(c.etapa) + (c.ultimaHora ? ' · <span class="gris">' + esc(horaCorta(c.ultimaHora)) + '</span>' : '') + '</span></div></a>';
   }
+  // La parte de la pantalla que de verdad se desliza (en compu es la página, en celular la lista).
+  function raizScroll(el) {
+    for (var p = el; p && p !== document.body; p = p.parentElement) {
+      var oy = getComputedStyle(p).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && p.clientHeight < p.scrollHeight - 1) return p;
+    }
+    return null;
+  }
   function pintarListaContactos(reiniciar) {
     var cont = $('listaC'); if (!cont) return;
     if (reiniciar) { E.mostrarContactos = 80; cont.scrollTop = 0; }
@@ -1793,7 +1827,7 @@
     if (mas && 'IntersectionObserver' in window) {
       var io = new IntersectionObserver(function (ents) {
         if (ents[0].isIntersecting) { io.disconnect(); E.mostrarContactos += 120; var st = cont.scrollTop; pintarListaContactos(); cont.scrollTop = st; }
-      }, { root: cont, rootMargin: '400px' });
+      }, { root: raizScroll(cont), rootMargin: '400px' });
       io.observe(mas);
     }
   }
