@@ -1583,8 +1583,11 @@
     document.head.appendChild(st);
   })();
   function perfilObj(c) { var p = c && c.perfil; if (typeof p === 'string') { try { p = JSON.parse(p || '{}'); } catch (e) { p = {}; } } return p || {}; }
-  function pausaDe(c) { var p = perfilObj(c); return p && p.pausa ? String(p.pausa).toLowerCase() : ''; }
+  // Lo que acabas de cambiar manda por un rato, aunque llegue una actualización que ya venía en camino con datos de antes.
+  var PAUSA_LOCAL = {};
+  function pausaDe(c) { var o = c && PAUSA_LOCAL[c.telefono]; if (o && Date.now() < o.hasta) return o.v; var p = perfilObj(c); return p && p.pausa ? String(p.pausa).toLowerCase() : ''; }
   function ponerPausaLocal(tel, quien) {
+    PAUSA_LOCAL[tel] = { v: quien || '', hasta: Date.now() + 60000 };
     function cambiar(x) {
       if (!x || x.telefono !== tel) return;
       var eraTexto = typeof x.perfil === 'string', p = perfilObj(x);
@@ -1623,6 +1626,7 @@
     if (E.telSel === tel) pintarConv(false);
     refrescarListaChats();
     if (typeof cargarEquipo === 'function') setTimeout(function () { cargarEquipo().catch(function () {}); }, 800);
+    setTimeout(function () { if (E.telSel === tel) sincronizar(); }, 2500);
   }
   function pedirPausa(c) {
     if (!c) return;
