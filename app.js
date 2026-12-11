@@ -494,10 +494,10 @@
     // Regresar del chat: una "foto" del chat se desliza a la derecha encima de la lista.
     var foto = null, pc = $('panelConv') || $('eqPanel');
     if (tipo === 'salir' && pc && !sinMov && !/100%/.test(pc.style.transform || '')) {
-      var rc = pc.getBoundingClientRect(), mm = $('mensajes'), top = mm ? mm.scrollTop : 0;
+      var rc = pc.getBoundingClientRect(), mm = $('mensajes') || $('eqMsgs'), top = mm ? mm.scrollTop : 0;
       foto = pc.cloneNode(true);
       foto.removeAttribute('id'); Array.prototype.forEach.call(foto.querySelectorAll('[id]'), function (x) { x.removeAttribute('id'); });
-      foto.classList.remove('entra');
+      foto.classList.remove('entra', 'eq-entra', 'sc-encima'); foto.style.animation = '';
       foto.style.cssText = 'left:' + rc.left + 'px;top:' + rc.top + 'px;width:' + rc.width + 'px;height:' + rc.height + 'px;background:var(--chat,#efeae2)';
       foto.className += ' sc-sale';
       var mmFoto = foto.querySelector('.mensajes');
