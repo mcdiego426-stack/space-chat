@@ -269,6 +269,8 @@
         l.push({ hora: Date.now() + 1, quien: 'Marco', texto: 'Modo demo: ya vi lo que mandaste.', fila: l.length + 2 });
         return l.slice();
       },
+      pausarMarco: function (id, quien) { var c = buscar(id); if (!c) throw new Error('Contacto no encontrado'); var p = {}; try { p = typeof c.perfil === 'string' ? JSON.parse(c.perfil || '{}') : (c.perfil || {}); } catch (e) {} p.pausa = quien === 'humberto' ? 'humberto' : 'diego'; c.perfil = p; return { pausa: p.pausa }; },
+      retomarMarco: function (id) { var c = buscar(id); if (!c) throw new Error('Contacto no encontrado'); var p = {}; try { p = typeof c.perfil === 'string' ? JSON.parse(c.perfil || '{}') : (c.perfil || {}); } catch (e) {} delete p.pausa; c.perfil = p; return { pausa: '' }; },
       archivo: function (id) { var a = archivosDemo[id]; if (!a) throw new Error('No existe'); return a; },
       // Simula que un doctor escribe (solo demo): llamar desde la consola con Demo.llega()
       _llega: function () { var c = cs[1], h = new Date().toISOString(); (msgs[c.telefono] = msgs[c.telefono] || []).push({ direccion: 'entrada', tipo: 'text', texto: '¿Tienen estacionamiento?', estado: 'recibido', hora: h }); c.ultimoMsg = '¿Tienen estacionamiento?'; c.ultimaHora = h; c.sinLeer = (c.sinLeer || 0) + 1; c.ventanaHasta = new Date(Date.now() + 24 * 3600e3).toISOString(); }
@@ -531,7 +533,7 @@
   }
 
   // ================================================================== CHATS
-  function filaChat(c, sel) {
+  function filaChatBase(c, sel) {
     var nueva = Number(c.sinLeer) > 0;
     return '<a class="fila' + (sel ? ' sel' : '') + (nueva ? ' nueva' : '') + '" href="#chat/' + esc(c.telefono) + '" data-tel="' + esc(c.telefono) + '">' + avatar(c) +
       '<div class="fila-info"><div class="fila-arriba"><span class="nombre">' + esc(nombreDe(c)) + tempIcono(c) + '</span><span class="hora">' + esc(horaCorta(c.ultimaHora)) + '</span></div>' +
@@ -831,7 +833,7 @@
   }
 
   /** Pinta la conversación. "inicial" = recién abierta: se arma toda la pantalla con lo que haya en memoria. */
-  function pintarConv(inicial, error) {
+  function pintarConvBase(inicial, error) {
     var tel = E.telSel, panel = $('panelConv');
     if (!panel || !tel) return;
     var cv = E.convs[tel], c = contactoDe(tel);
@@ -1562,6 +1564,95 @@
         });
       }, true);
     };
+  }
+  // ---------- Pausar / Activar a Marco en cada chat (11 dic)
+  // La pausa vive en el perfil del contacto (perfil.pausa = 'humberto' o 'diego'). Mientras está en pausa, Marco no le escribe.
+  var NOMBRE_PAUSA = { humberto: 'Humberto', diego: 'Diego' };
+  (function () {
+    var st = document.createElement('style');
+    st.textContent = '.marco-pausa{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 12px;font-size:13px;line-height:1.3;background:#eaf5ef;color:#1d5a45;border-bottom:1px solid rgba(0,0,0,.06)}' +
+      '.marco-pausa.en-pausa{background:#fff3d4;color:#6b4a00}' +
+      '.marco-pausa b{font-weight:600}' +
+      '.mp-btn{flex:none;border:0;border-radius:999px;padding:7px 13px;font:inherit;font-weight:600;background:#fff;color:#1d5a45;box-shadow:0 0 0 1px rgba(0,0,0,.14);white-space:nowrap;cursor:pointer}' +
+      '.mp-btn.activa{background:#0B6B4F;color:#fff;box-shadow:none}.mp-btn:disabled{opacity:.6}' +
+      '.mp-btn:active{transform:scale(.96)}' +
+      '.pausa-ico{display:inline-block;font-size:11px;margin-right:3px;vertical-align:1px}' +
+      '.mp-quien{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 12px}' +
+      '.mp-op{padding:14px 10px;border-radius:14px;border:2px solid #d9e2de;background:#fff;font:inherit;font-weight:600;font-size:16px;cursor:pointer}' +
+      '.mp-op.sel{border-color:#0B6B4F;background:#eaf5ef;color:#0B6B4F}';
+    document.head.appendChild(st);
+  })();
+  function perfilObj(c) { var p = c && c.perfil; if (typeof p === 'string') { try { p = JSON.parse(p || '{}'); } catch (e) { p = {}; } } return p || {}; }
+  function pausaDe(c) { var p = perfilObj(c); return p && p.pausa ? String(p.pausa).toLowerCase() : ''; }
+  function ponerPausaLocal(tel, quien) {
+    function cambiar(x) {
+      if (!x || x.telefono !== tel) return;
+      var eraTexto = typeof x.perfil === 'string', p = perfilObj(x);
+      if (quien) p.pausa = quien; else delete p.pausa;
+      x.perfil = eraTexto ? JSON.stringify(p) : p;
+    }
+    E.chats.forEach(cambiar); E.contactos.forEach(cambiar);
+    var cv = E.convs[tel]; if (cv && cv.contacto) cambiar(cv.contacto);
+    guardarCache();
+  }
+  function filaChat(c, sel) {
+    var h = filaChatBase(c, sel);
+    if (pausaDe(c)) h = h.replace('<span class="nombre">', '<span class="nombre"><span class="pausa-ico" title="Marco en pausa">⏸</span>');
+    return h;
+  }
+  function pintarConv(inicial, error) {
+    var r = pintarConvBase(inicial, error);
+    try { var c = contactoDe(E.telSel); if (c) pintarBarraPausa(c); } catch (e) {}
+    return r;
+  }
+  function pintarBarraPausa(c) {
+    var arriba = app.querySelector('.conv-arriba'); if (!arriba) return;
+    var b = $('barraPausa');
+    if (c.etapa === 'BAJA') { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'barraPausa'; arriba.insertBefore(b, $('avisoVentana')); }
+    var q = pausaDe(c), html = q
+      ? '<div class="marco-pausa en-pausa"><span>⏸ <b>Marco en pausa</b> · lo atiende ' + esc(NOMBRE_PAUSA[q] || q) + '</span><button type="button" class="mp-btn activa" data-mp="activar">▶ Activar a Marco</button></div>'
+      : '<div class="marco-pausa"><span>🤖 Marco atiende este chat</span><button type="button" class="mp-btn" data-mp="pausar">⏸ Pausar a Marco</button></div>';
+    if (b.getAttribute('data-html') === html) return;
+    b.setAttribute('data-html', html); b.innerHTML = html;
+    var btn = b.querySelector('[data-mp]');
+    btn.onclick = function () { if (btn.getAttribute('data-mp') === 'pausar') pedirPausa(contactoDe(E.telSel) || c); else activarMarcoEn(contactoDe(E.telSel) || c, btn); };
+  }
+  function trasCambioPausa(tel) {
+    var f = $('panelFicha'); if (f) f.removeAttribute('data-tel');
+    if (E.telSel === tel) pintarConv(false);
+    refrescarListaChats();
+    if (typeof cargarEquipo === 'function') setTimeout(function () { cargarEquipo().catch(function () {}); }, 800);
+  }
+  function pedirPausa(c) {
+    if (!c) return;
+    var yoN = sinAcentos(miNombreEq() || ''), elegido = /humberto|beto/.test(yoN) ? 'humberto' : 'diego';
+    abrirHoja('<h2 class="hoja-titulo">Pausar a Marco con ' + esc(nombreDe(c)) + '</h2>' +
+      '<p class="hoja-texto">Marco no le va a escribir hasta que lo actives otra vez. ¿Quién lo atiende?</p>' +
+      '<div class="mp-quien"><button type="button" class="mp-op" data-q="humberto">Humberto</button><button type="button" class="mp-op" data-q="diego">Diego</button></div>' +
+      '<label class="oculto" for="mpMotivo">Razón (opcional)</label><input id="mpMotivo" class="campo" placeholder="Razón (opcional)">' +
+      '<div class="hoja-botones"><button class="boton-sec" data-r="no">Cancelar</button><button class="boton" data-r="si">⏸ Pausar a Marco</button></div>', function (h) {
+      function marcar() { h.querySelectorAll('.mp-op').forEach(function (o) { o.classList.toggle('sel', o.getAttribute('data-q') === elegido); }); }
+      h.querySelectorAll('.mp-op').forEach(function (o) { o.onclick = function () { elegido = o.getAttribute('data-q'); marcar(); }; });
+      marcar();
+      h.querySelector('[data-r="no"]').onclick = function () { cerrarHoja(); };
+      h.querySelector('[data-r="si"]').onclick = function () {
+        var motivo = h.querySelector('#mpMotivo').value.trim(), tel = c.telefono, bt = this;
+        bt.disabled = true; bt.textContent = 'Pausando…';
+        api('pausarMarco', c.id || c.telefono, elegido, motivo).then(function (r) {
+          cerrarHoja(); ponerPausaLocal(tel, (r && r.pausa) || elegido); trasCambioPausa(tel);
+          toast('Listo: Marco en pausa con ' + nombreDe(c));
+        }).catch(function (e) { bt.disabled = false; bt.textContent = '⏸ Pausar a Marco'; toast('No se pudo pausar: ' + e.message, 'error'); });
+      };
+    });
+  }
+  function activarMarcoEn(c, btn) {
+    if (!c) return;
+    var tel = c.telefono; if (btn) { btn.disabled = true; btn.textContent = 'Activando…'; }
+    api('retomarMarco', c.id || c.telefono).then(function () {
+      ponerPausaLocal(tel, ''); trasCambioPausa(tel);
+      toast('Listo: Marco vuelve a atender a ' + nombreDe(c));
+    }).catch(function (e) { if (btn) { btn.disabled = false; btn.textContent = '▶ Activar a Marco'; } toast('No se pudo activar: ' + e.message, 'error'); });
   }
   function pintarFicha(c) {
     var f = $('panelFicha'); if (!f || !c) return;
