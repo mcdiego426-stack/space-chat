@@ -2006,15 +2006,20 @@
   function cargarEquipo() {
     return api('equipoLista').then(function (l) {
       var antes = E.eq.lista.length ? E.eq.lista[E.eq.lista.length - 1].hora + '|' + E.eq.lista.length : '';
+      var primera = !E.eq.cargado;
       E.eq.lista = (l || []).concat(E.eq.lista.filter(function (m) { return m.pendiente; })); E.eq.cargado = true;
+      try { localStorage.setItem('sc_eq_lista', JSON.stringify((l || []).slice(-60))); } catch (e) {}
       var ahora = E.eq.lista.length ? E.eq.lista[E.eq.lista.length - 1].hora + '|' + E.eq.lista.length : '';
-      if (seccion() === 'equipo') { if (antes !== ahora || !E.eq.pintado) pintarMsgsEquipo(); marcarVistoEq(); }
+      if (seccion() === 'equipo') { if (antes !== ahora || primera || !E.eq.pintado) pintarMsgsEquipo(); marcarVistoEq(); }
       var tb = app.querySelector('.tabs'); if (tb) tb.outerHTML = tabs();
       return l;
     });
   }
   // Con 6 pestañas en el celular, las letras van un poco más chicas para que quepan.
   (function () { var st = document.createElement('style'); st.textContent = 'html:not(.con-teclado) #eqForm{margin-bottom:var(--eq-tabs,0px)} .tabs .tab span{font-size:10px;letter-spacing:-.2px;white-space:nowrap}'; document.head.appendChild(st); })();
+  // Abre al instante con lo último guardado en el aparato y lo actualiza al entrar a la app.
+  try { var eqGuardado = JSON.parse(localStorage.getItem('sc_eq_lista') || '[]'); if (eqGuardado && eqGuardado.length) E.eq.lista = eqGuardado; } catch (e) {}
+  setTimeout(function () { if (E.sesion) cargarEquipo().catch(function () {}); }, 2500);
   // Revisa el chat Equipo cada minuto (cada 5-10 s si lo estás viendo) para el contador y los mensajes nuevos.
   setInterval(function () {
     if (!E.sesion || document.hidden) return;
