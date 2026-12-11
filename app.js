@@ -9,6 +9,7 @@
   var app = document.getElementById('app');
   var ETAPAS = ['Nuevo', 'Contactado', 'Interesado', 'Cita', 'Apartado', 'Vendido', 'BAJA'];
   var E = {
+    eq: { lista: [], cargado: false },
     medios: {},
     sesion: null, chats: [], contactos: [], convs: {}, filtroChat: 'Todos', filtroEtapa: '', buscaChat: '', buscaContacto: '',
     lote: 20, previa: null, semaforo: null, telSel: '', vista: '', cargandoConv: false, listos: {}, mostrarContactos: 80,
@@ -254,6 +255,13 @@
         (msgs[tel] = msgs[tel] || []).push({ direccion: 'salida', tipo: 'contacts', texto: '', estado: 'enviado', hora: h, archivo: { nombre: nombre, tel: t } });
         c.ultimoMsg = 'Tú: 👤 ' + nombre; c.ultimaHora = h; return { estado: 'enviado', hora: h };
       },
+      equipoLista: function () { return (window._eqDemo = window._eqDemo || []).slice(); },
+      equipoEnviar: function (t) {
+        var l = (window._eqDemo = window._eqDemo || []);
+        l.push({ hora: Date.now(), quien: miNombreEq() || 'Yo', texto: t, fila: l.length + 2 });
+        l.push({ hora: Date.now() + 1, quien: 'Marco', texto: 'Modo demo: aquí contestaría Marco.', fila: l.length + 2 });
+        return l.slice();
+      },
       archivo: function (id) { var a = archivosDemo[id]; if (!a) throw new Error('No existe'); return a; },
       // Simula que un doctor escribe (solo demo): llamar desde la consola con Demo.llega()
       _llega: function () { var c = cs[1], h = new Date().toISOString(); (msgs[c.telefono] = msgs[c.telefono] || []).push({ direccion: 'entrada', tipo: 'text', texto: '¿Tienen estacionamiento?', estado: 'recibido', hora: h }); c.ultimoMsg = '¿Tienen estacionamiento?'; c.ultimaHora = h; c.sinLeer = (c.sinLeer || 0) + 1; c.ventanaHasta = new Date(Date.now() + 24 * 3600e3).toISOString(); }
@@ -348,16 +356,16 @@
   function tabs() {
     var s = seccion(), n = totalSinLeer();
     function t(id, txt, ic, extra) { return '<a class="tab' + (s === id ? ' activo' : '') + '" href="#' + id + '">' + ic + '<span>' + txt + '</span>' + (extra || '') + '</a>'; }
-    return '<nav class="tabs solo-cel" aria-label="Secciones">' +
+    return '<nav class="tabs solo-cel" style="grid-template-columns:repeat(6,minmax(0,1fr))" aria-label="Secciones">' +
       t('chats', 'Chats', ICON.chat, n ? '<span class="punto">' + n + '</span>' : '') +
-      t('interesados', 'Interesados', ICON.estrella, nInt() ? '<span class="punto">' + nInt() + '</span>' : '') + t('contactos', 'Contactos', ICON.personas) + t('campanas', 'Campañas', ICON.enviar) + t('semaforo', 'Semáforo', ICON.semaforo) + '</nav>';
+      t('interesados', 'Interesados', ICON.estrella, nInt() ? '<span class="punto">' + nInt() + '</span>' : '') + t('contactos', 'Contactos', ICON.personas) + t('equipo', 'Equipo', ICON.marco, nEq() ? '<span class="punto">' + nEq() + '</span>' : '') + t('campanas', 'Campañas', ICON.enviar) + t('semaforo', 'Semáforo', ICON.semaforo) + '</nav>';
   }
   function barraEscritorio() {
     var s = seccion(), n = totalSinLeer();
     function b(id, txt, extra) { return '<a class="' + (s === id ? 'activo' : '') + '" href="#' + id + '">' + txt + (extra || '') + '</a>'; }
     return '<header class="barra escritorio solo-escritorio">' +
       '<div class="marca-app"><div class="login-icono chico">' + ICON.chat.replace('currentColor', '#0B6B4F') + '</div><b>Space Chat</b>' + (DEMO ? '<span class="badge demo">Demo</span>' : '') + '</div>' +
-      '<nav class="nav-escritorio" aria-label="Secciones">' + b('chats', 'Chats', n ? ' <span class="contador mini">' + n + '</span>' : '') + b('interesados', 'Nuevos interesados', nInt() ? ' <span class="contador mini">' + nInt() + '</span>' : '') + b('contactos', 'Contactos') + b('campanas', 'Campañas') + b('semaforo', 'Semáforo') + '</nav>' +
+      '<nav class="nav-escritorio" aria-label="Secciones">' + b('chats', 'Chats', n ? ' <span class="contador mini">' + n + '</span>' : '') + b('interesados', 'Nuevos interesados', nInt() ? ' <span class="contador mini">' + nInt() + '</span>' : '') + b('contactos', 'Contactos') + b('equipo', 'Equipo', nEq() ? ' <span class="contador mini">' + nEq() + '</span>' : '') + b('campanas', 'Campañas') + b('semaforo', 'Semáforo') + '</nav>' +
       '<div class="barra-der"><button class="icono-btn" data-accion="marco" aria-label="Pedirle a Marco que revise" title="Pedirle a Marco que revise">' + ICON.marco + '</button><button class="icono-btn" data-accion="notif" aria-label="Activar notificaciones" title="Activar notificaciones">' + ICON.campana + '</button>' +
       '<span class="quien">' + esc(E.sesion.nombre || E.sesion.correo) + '</span><button class="icono-btn" data-accion="salir" aria-label="Cerrar sesión" title="Cerrar sesión">' + ICON.salir + '</button></div></header>';
   }
@@ -378,6 +386,7 @@
     if (r === 'campanas') return vistaCampanas();
     if (r === 'semaforo') return vistaSemaforo();
     if (r === 'interesados') return vistaInteresados();
+    if (r === 'equipo') return vistaEquipo();
     if (r.indexOf('chat/') === 0) return vistaChats(decodeURIComponent(r.slice(5)));
     return vistaChats('');
   }
@@ -1976,6 +1985,90 @@
     sincronizar().then(function () { E.pintarInt(); }).catch(function () {});
   }
 
+  // ---------- Equipo: chat interno de Diego y Humberto con Marco
+  function miNombreEq() { var y = yo(); return y ? (y.corto || y.nombre) : (DEMO ? 'Yo' : ''); }
+  function vistoEq() { try { return Number(localStorage.getItem('sc_eq_visto')) || 0; } catch (e) { return 0; } }
+  function marcarVistoEq() {
+    var ult = E.eq.lista.length ? E.eq.lista[E.eq.lista.length - 1].hora : 0;
+    try { if (ult > vistoEq()) localStorage.setItem('sc_eq_visto', String(ult)); } catch (e) {}
+  }
+  function nEq() {
+    var v = vistoEq(), yo_ = miNombreEq();
+    return E.eq.lista.filter(function (m) { return m.hora > v && m.quien !== yo_; }).length;
+  }
+  function cargarEquipo() {
+    return api('equipoLista').then(function (l) {
+      var antes = E.eq.lista.length ? E.eq.lista[E.eq.lista.length - 1].hora + '|' + E.eq.lista.length : '';
+      E.eq.lista = l || []; E.eq.cargado = true;
+      var ahora = E.eq.lista.length ? E.eq.lista[E.eq.lista.length - 1].hora + '|' + E.eq.lista.length : '';
+      if (seccion() === 'equipo') { if (antes !== ahora || !E.eq.pintado) pintarMsgsEquipo(); marcarVistoEq(); }
+      var tb = app.querySelector('.tabs'); if (tb) tb.outerHTML = tabs();
+      return l;
+    });
+  }
+  // Con 6 pestañas en el celular, las letras van un poco más chicas para que quepan.
+  (function () { var st = document.createElement('style'); st.textContent = 'html:not(.con-teclado) #eqForm{margin-bottom:var(--eq-tabs,0px)} .tabs .tab span{font-size:10px;letter-spacing:-.2px;white-space:nowrap}'; document.head.appendChild(st); })();
+  // Revisa el chat Equipo cada minuto (cada 5-10 s si lo estás viendo) para el contador y los mensajes nuevos.
+  setInterval(function () {
+    if (!E.sesion || document.hidden) return;
+    var viendo = seccion() === 'equipo', rapido = E.eq.rapidoHasta && Date.now() < E.eq.rapidoHasta;
+    E.eq.tick = (E.eq.tick || 0) + 1;
+    if (viendo && (rapido || E.eq.tick % 2 === 0)) cargarEquipo().catch(function () {});
+    else if (!viendo && E.eq.tick % 12 === 0) cargarEquipo().catch(function () {});
+  }, 5000);
+  function globosEquipo() {
+    var yo_ = miNombreEq(), html = '', ultimoDia = '';
+    if (!E.eq.lista.length) return '<p class="vacio">' + (E.eq.cargado ? 'Aquí platican con Marco. Por ejemplo: «Marco, a la Dra. Romero la atiendo yo» o «¿a quién le escribiste hoy?»' : 'Cargando…') + '</p>';
+    E.eq.lista.forEach(function (m) {
+      var d = dia(m.hora);
+      if (d !== ultimoDia) { html += '<div class="aviso-centro">' + esc(d) + '</div>'; ultimoDia = d; }
+      var mio = m.quien === yo_;
+      html += '<div class="globo ' + (mio ? 'salida' : 'entrada') + (m.pendiente ? ' pendiente' : '') + '">' +
+        (mio ? '' : '<span class="marca">' + (m.quien === 'Marco' ? '🤖 Marco' : '👤 ' + esc(m.quien)) + '</span>') +
+        '<span class="txt">' + esc(m.texto) + '</span><span class="meta">' + (m.pendiente ? 'Enviando…' : hora(m.hora)) + '</span></div>';
+    });
+    var ult = E.eq.lista[E.eq.lista.length - 1];
+    if (ult && ult.quien !== 'Marco' && !ult.pendiente && Date.now() - ult.hora < 5 * 60000) html += '<div class="aviso-centro" style="text-transform:none">Marco contesta en 1 o 2 minutos…</div>';
+    return html;
+  }
+  function pintarMsgsEquipo() {
+    var mm = $('eqMsgs'); if (!mm) return;
+    var abajo = mm.scrollHeight - mm.scrollTop - mm.clientHeight < 80 || !E.eq.pintado;
+    mm.innerHTML = globosEquipo(); E.eq.pintado = true;
+    if (abajo) mm.scrollTop = mm.scrollHeight;
+  }
+  function vistaEquipo() {
+    E.telSel = ''; E.vista = 'equipo'; E.eq.pintado = false;
+    var nota = '<div class="aviso-centro" style="text-transform:none;max-width:520px;text-align:center">Chat interno con Marco. Los doctores no ven nada de aquí. Dile a quién atiendes tú, pregúntale qué ha hecho o pídele que regrese con un doctor.</div>';
+    var caja = '<form class="redactar" id="eqForm"><div class="escribir"><label class="oculto" for="eqTxt">Escríbele a Marco</label>' +
+      '<textarea id="eqTxt" rows="1" placeholder="Escríbele a Marco"></textarea><button class="enviar" id="eqEnviar" aria-label="Enviar">' + ICON.mandar + '</button></div></form>';
+    if (esCompu()) app.innerHTML = barraEscritorio() + '<div style="flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:820px;margin:0 auto;background:var(--chat)">' +
+      '<div style="padding:10px 12px 0;display:flex;justify-content:center">' + nota + '</div><div class="mensajes" id="eqMsgs"></div>' + caja + '</div>';
+    else {
+      app.innerHTML = '<header class="barra"><h1>Equipo · Marco</h1></header><div class="mensajes" id="eqMsgs" style="background:var(--chat)"></div>' + caja + tabs();
+      // En el celular las pestañas flotan abajo: la caja de escribir se sube para que no quede tapada.
+      var medirEq = function () { var f = $('eqForm'), tb = app.querySelector('.tabs'); if (!f || !tb) return; var t = tb.getBoundingClientRect(), a = app.getBoundingClientRect(); f.style.setProperty('--eq-tabs', (t.height ? Math.max(0, Math.round(a.bottom - t.top + 4)) : 0) + 'px'); };
+      medirEq(); setTimeout(medirEq, 300);
+    }
+    enlazarComunes();
+    pintarMsgsEquipo();
+    var ta = $('eqTxt');
+    ta.addEventListener('input', function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && esCompu()) { e.preventDefault(); mandar(); } });
+    $('eqForm').onsubmit = function (e) { e.preventDefault(); mandar(); };
+    function mandar() {
+      var t = ta.value.trim(); if (!t) return;
+      ta.value = ''; ta.style.height = 'auto';
+      var tmp = { hora: Date.now(), quien: miNombreEq() || 'Yo', texto: t, pendiente: true };
+      E.eq.lista.push(tmp); pintarMsgsEquipo(); var mm = $('eqMsgs'); if (mm) mm.scrollTop = mm.scrollHeight;
+      api('equipoEnviar', t).then(function (l) {
+        E.eq.lista = l || []; E.eq.rapidoHasta = Date.now() + 4 * 60000; pintarMsgsEquipo(); marcarVistoEq();
+      }).catch(function (err) {
+        E.eq.lista = E.eq.lista.filter(function (m) { return m !== tmp; }); pintarMsgsEquipo(); ta.value = t; toast(err.message, 'error');
+      });
+    }
+    cargarEquipo().catch(function (e) { toast(e.message, 'error'); });
+  }
   function vistaSemaforo() {
     E.telSel = ''; E.vista = 'semaforo';
     function dibujar() {
