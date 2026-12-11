@@ -105,7 +105,7 @@
     clearTimeout(guardarCache._t);
     guardarCache._t = setTimeout(function () {
       try {
-        var tels = Object.keys(E.convs).sort(function (a, b) { return (E.convs[b]._t || 0) - (E.convs[a]._t || 0); }).slice(0, 15), convs = {};
+        var tels = Object.keys(E.convs).sort(function (a, b) { return (E.convs[b]._t || 0) - (E.convs[a]._t || 0); }).slice(0, 40), convs = {};
         tels.forEach(function (t) { convs[t] = E.convs[t]; });
         localStorage.setItem(CLAVE_CACHE, JSON.stringify({ correo: E.sesion && E.sesion.correo, chats: E.chats, contactos: E.contactos, convs: convs }, function (k, v) { if (k === 'local' || k === '_reenviar') return undefined;
           // Lo de arriba: solo lo más reciente (el resto llega del cerebro en segundos). Antes se guardaban ~2.7 MB cada vez.
@@ -122,7 +122,64 @@
   }
 
   // ------------------------------------------------------------------ conexión con el cerebro
+  // ---------- "Igual que antes" (11 dic): en cada consulta de información la app manda la huella de lo último que recibió.
+  // Si en el cerebro nada cambió, contesta { __igual: true } (unos bytes) y aquí se usa lo que ya teníamos.
+  // Así ya no se vuelven a bajar los 810 KB de chats cada 12 s ni 1.7 MB de contactos cada vez.
+  var LECTURA_FIRMA = { resumen: 1, listarChats: 1, conversacion: 1, sincronizar: 1, listarContactos: 1, vistaPreviaLote: 1, semaforo: 1,
+    marcoEstado: 1, correoEstado: 1, propuestasMarco: 1, plantillasAprobadas: 1, verListaLote: 1, listarCapturas: 1, equipoLista: 1 };
+  var RESPUESTAS = {};
+  // El Semáforo se guarda en el aparato para enseñarlo al instante la próxima vez (se actualiza solo).
+  try { var semGuardado = JSON.parse(localStorage.getItem('sc_resp_semaforo') || 'null'); if (semGuardado && !E.semaforo) E.semaforo = semGuardado; } catch (e) {}
+  // Copia ligera (dos niveles) para que lo que la app modifique no ensucie lo guardado.
+  function copiaLigera(x) {
+    if (Array.isArray(x)) return x.slice();
+    if (!x || typeof x !== 'object') return x;
+    var o = {};
+    Object.keys(x).forEach(function (k) {
+      var v = x[k];
+      if (Array.isArray(v)) o[k] = v.slice();
+      else if (v && typeof v === 'object') { var w = {}; Object.keys(v).forEach(function (j) { w[j] = Array.isArray(v[j]) ? v[j].slice() : v[j]; }); o[k] = w; }
+      else o[k] = v;
+    });
+    return o;
+  }
+  function marcarIgual(x) { if (x && typeof x === 'object') { try { Object.defineProperty(x, '__igual', { value: true }); } catch (e) {} } return x; }
+  // Cosas que casi no cambian: se reutilizan unos minutos sin volver a preguntar (al instante).
+  var VIGENCIA = { listarCapturas: 300000, plantillasAprobadas: 120000, correoEstado: 60000 };
+  // Consultas que llegan en montón (una por doctor): máximo 3 a la vez para no atorar a las demás.
+  var EN_FILA = { listarCapturas: 3 }, filas = {};
+  function enFila(fn, hacer) {
+    var max = EN_FILA[fn]; if (!max) return hacer();
+    var f = filas[fn] || (filas[fn] = { activos: 0, cola: [] });
+    return new Promise(function (ok, mal) {
+      function correr() { f.activos++; hacer().then(ok, mal).then(function () { f.activos--; var sig = f.cola.shift(); if (sig) sig(); }); }
+      if (f.activos < max) correr(); else f.cola.push(correr);
+    });
+  }
   function api(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    if (DEMO || !LECTURA_FIRMA[fn]) return apiBase.apply(null, arguments);
+    var clave = fn + '|' + JSON.stringify(args), prev = RESPUESTAS[clave];
+    if (prev && VIGENCIA[fn] && Date.now() - prev.t < VIGENCIA[fn]) return Promise.resolve(copiaLigera(prev.d));
+    return enFila(fn, function () { return apiBase.apply(null, [fn].concat(args, [{ __firma: prev ? prev.f : '' }])); }).then(function (r) {
+      if (r && r.__igual) {
+        if (prev) {
+          prev.t = Date.now(); var c = copiaLigera(prev.d);
+          if (r.__extra && c && typeof c === 'object') Object.keys(r.__extra).forEach(function (k) { c[k] = r.__extra[k]; });
+          return marcarIgual(c);
+        }
+        delete RESPUESTAS[clave];
+        return apiBase.apply(null, [fn].concat(args, [{ __firma: '' }])).then(function (r2) { return r2 && r2.__datos !== undefined ? r2.__datos : r2; });
+      }
+      if (r && typeof r === 'object' && r.__firma !== undefined && r.__datos !== undefined) {
+        RESPUESTAS[clave] = { f: r.__firma, d: r.__datos, t: Date.now() };
+        if (fn === 'semaforo') { try { localStorage.setItem('sc_resp_semaforo', JSON.stringify(r.__datos)); } catch (e) {} }
+        return copiaLigera(r.__datos);
+      }
+      return r; // cerebro viejo: respuesta normal
+    });
+  }
+  function apiBase(fn) {
     var args = Array.prototype.slice.call(arguments, 1);
     if (DEMO) {
       return new Promise(function (ok, mal) {
@@ -670,7 +727,7 @@
     if (sincronizando && telEnCurso === tel) { sincronizar.pendiente = true; return sincronizando; }
     telEnCurso = tel;
     var esta = api('sincronizar', tel || '').then(function (d) {
-      var cambioLista = firma(d.chats) !== firma(E.chats);
+      var cambioLista = !d.__igual && firma(d.chats) !== firma(E.chats);
       E.chats = d.chats || []; E.listos.chats = true;
       if (d.conv && d.conv.contacto) {
         var previo = E.convs[tel];
@@ -703,7 +760,7 @@
   var precargando = false;
   function precargar() {
     if (precargando) return;
-    var faltan = E.chats.slice(0, 8).filter(function (c) {
+    var faltan = E.chats.slice(0, 15).filter(function (c) {
       var cv = E.convs[c.telefono];
       return !cv || (cv.contacto && cv.contacto.ultimaHora !== c.ultimaHora);
     }).map(function (c) { return c.telefono; });
@@ -1858,7 +1915,7 @@
     pintarListaContactos(!volviendo);
     if (volviendo) { var lcv = $('listaC'); if (lcv) lcv.scrollTop = E.scrollContactos || 0; }
     api('listarContactos').then(function (l) {
-      var cambio = firma(l) !== firma(E.contactos);
+      var cambio = !(l && l.__igual) && firma(l) !== firma(E.contactos);
       E.contactos = l; E.listos.contactos = true;
       if (cambio && seccion() === 'contactos') { var cont = $('listaC'), st = cont ? cont.scrollTop : 0; pintarListaContactos(); if (cont) cont.scrollTop = st; }
       guardarCache();
