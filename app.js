@@ -386,7 +386,72 @@
   function actualizarTitulo() { var n = totalSinLeer(); document.title = (n ? '(' + n + ') ' : '') + 'Space Chat'; }
 
   // ------------------------------------------------------------------ pintar
+  // ---------- Transiciones (como WhatsApp). Hechas con animaciones sencillas para que funcionen en cualquier celular.
+  // - Entre pestañas: el contenido aparece con un fundido cortito; la barra de pestañas no se mueve.
+  // - Al regresar de un chat a la lista: el chat se va deslizando a la derecha y la lista aparece detrás.
+  // - Cada lista recuerda hasta dónde bajaste.
+  (function () {
+    var st = document.createElement('style');
+    st.textContent =
+      '@keyframes scLado{from{opacity:.25;transform:translateY(6px)}to{opacity:1;transform:none}}' +
+      '@keyframes scSale{from{transform:none}to{transform:translateX(100%)}}' +
+      '@keyframes scDetras{from{transform:translateX(-22%);opacity:.6}to{transform:none;opacity:1}}' +
+      '.sc-lado{animation:scLado .17s ease-out both}' +
+      '.sc-detras{animation:scDetras .24s cubic-bezier(.2,.8,.2,1) both}' +
+      '.sc-sale{position:fixed;z-index:50;pointer-events:none;animation:scSale .24s cubic-bezier(.4,0,.6,1) both;box-shadow:-8px 0 24px rgba(0,0,0,.12);overflow:hidden}' +
+      '.barra>h1{min-height:42px;display:flex;align-items:center;margin:0}.barra-fila{min-height:42px}' +
+      '.tab,.icono-btn,.extra-btn,.enviar,.boton,.boton-sec,.chip,.adjuntar-op{transition:transform .08s ease,opacity .08s ease;-webkit-tap-highlight-color:transparent}' +
+      '.tab:active,.icono-btn:active,.extra-btn:active,.enviar:active,.chip:active,.adjuntar-op:active{transform:scale(.92)}' +
+      '.boton:active,.boton-sec:active{transform:scale(.97)}' +
+      '.fila{-webkit-tap-highlight-color:transparent}.fila:active{background:rgba(0,0,0,.06)}' +
+      '@media (prefers-reduced-motion: reduce){.sc-lado,.sc-detras,.sc-sale{animation:none}}';
+    document.head.appendChild(st);
+  })();
+  var rutaPintada = null, scrollGuardado = {};
+  function claveSeccion(r) { return r.indexOf('chat/') === 0 ? 'chat' : r; }
+  function scrollerDe() { return $('listaChats') || $('listaC') || app.querySelector('.contenido'); }
   function pintar() {
+    var r = E.sesion ? ruta() : 'login', antes = rutaPintada;
+    rutaPintada = r;
+    var cambio = antes !== null && antes !== r && E.sesion;
+    if (!cambio) return pintarYa();
+    var deA = claveSeccion(antes), aB = claveSeccion(r), compu = esCompu();
+    // Guarda hasta dónde bajaste en la lista que dejas.
+    if (deA !== 'chat' && deA !== 'equipo') { var sc0 = scrollerDe(); if (sc0) scrollGuardado[deA] = sc0.scrollTop; }
+    var sinMov = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var tipo = deA === 'chat' && aB !== 'chat' && !compu ? 'salir' : (deA !== 'chat' && aB !== 'chat' ? 'lado' : '');
+    if (compu && (deA === 'chat' || aB === 'chat') && deA !== aB && (deA === 'chats' || aB === 'chats')) tipo = '';
+    // Regresar del chat: una "foto" del chat se desliza a la derecha encima de la lista.
+    var foto = null, pc = $('panelConv');
+    if (tipo === 'salir' && pc && !sinMov && !/100%/.test(pc.style.transform || '')) {
+      var rc = pc.getBoundingClientRect(), mm = $('mensajes'), top = mm ? mm.scrollTop : 0;
+      foto = pc.cloneNode(true);
+      foto.removeAttribute('id'); Array.prototype.forEach.call(foto.querySelectorAll('[id]'), function (x) { x.removeAttribute('id'); });
+      foto.classList.remove('entra');
+      foto.style.cssText = 'left:' + rc.left + 'px;top:' + rc.top + 'px;width:' + rc.width + 'px;height:' + rc.height + 'px;background:var(--chat,#efeae2)';
+      foto.className += ' sc-sale';
+      var mmFoto = foto.querySelector('.mensajes');
+      document.body.appendChild(foto);
+      if (mmFoto) mmFoto.scrollTop = top;
+      setTimeout(function () { foto.remove(); }, 320);
+    }
+    var res = pintarYa();
+    if (!sinMov) {
+      if (foto) Array.prototype.forEach.call(app.children, function (el) { if (!el.classList.contains('tabs')) { el.classList.remove('sc-detras'); void el.offsetWidth; el.classList.add('sc-detras'); } });
+      else if (tipo === 'lado') Array.prototype.forEach.call(app.children, function (el) {
+        if (el.classList.contains('tabs') || el.classList.contains('escritorio')) return;
+        el.classList.remove('sc-lado'); void el.offsetWidth; el.classList.add('sc-lado');
+      });
+      setTimeout(function () { Array.prototype.forEach.call(app.querySelectorAll('.sc-lado,.sc-detras'), function (el) { el.classList.remove('sc-lado', 'sc-detras'); }); }, 400);
+    }
+    // Regresa a donde ibas en esa lista (otra vez un momento después, por si los datos llegaron después).
+    if (aB !== 'chat' && aB !== 'equipo' && scrollGuardado[aB]) {
+      var pos = scrollGuardado[aB], volver = function () { var sc = scrollerDe(); if (sc && sc.scrollTop < pos) sc.scrollTop = pos; };
+      volver(); setTimeout(volver, 60); setTimeout(volver, 450);
+    }
+    return res;
+  }
+  function pintarYa() {
     if (!E.sesion) return pantallaLogin();
     var r = ruta();
     if (r === 'contactos') return vistaContactos();
