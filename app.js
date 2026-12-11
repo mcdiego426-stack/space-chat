@@ -123,7 +123,7 @@
     var cuerpo = { fn: fn, args: args };
     if (E.sesion && E.sesion.sesion) cuerpo.sesion = E.sesion.sesion;
     // Tiempo límite: si el cerebro no contesta, se avisa en vez de quedarse cargando para siempre.
-    var limite = fn === 'mandarLote' ? 330000 : /^(enviarArchivo|reenviarArchivo|archivo|importarContactos|guardarCaptura)$/.test(fn) ? 120000 : 45000;
+    var limite = fn === 'mandarLote' ? 330000 : /^(enviarArchivo|equipoEnviarArchivo|reenviarArchivo|equipoEnviarArchivo|archivo|importarContactos|guardarCaptura)$/.test(fn) ? 120000 : 45000;
     var ctl = window.AbortController ? new AbortController() : null, reloj = ctl ? setTimeout(function () { ctl.abort(); }, limite) : null;
     return fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(cuerpo), signal: ctl ? ctl.signal : undefined })
       .then(function (r) { clearTimeout(reloj); return r.json(); }, function (e) { clearTimeout(reloj); throw new Error(e && e.name === 'AbortError' ? 'Tardó demasiado en contestar: revisa si sí se hizo antes de reintentar.' : 'Sin conexión. Revisa tu internet.'); })
@@ -260,6 +260,13 @@
         var l = (window._eqDemo = window._eqDemo || []);
         l.push({ hora: Date.now(), quien: miNombreEq() || 'Yo', texto: t, fila: l.length + 2 });
         l.push({ hora: Date.now() + 1, quien: 'Marco', texto: 'Modo demo: aquí contestaría Marco.', fila: l.length + 2 });
+        return l.slice();
+      },
+      equipoEnviarArchivo: function (d) {
+        var l = (window._eqDemo = window._eqDemo || []), id = 'demo-' + (++archivosDemo.n);
+        archivosDemo[id] = { mime: d.mime, nombre: d.nombre, base64: d.base64 };
+        l.push({ hora: Date.now(), quien: miNombreEq() || 'Yo', texto: d.tipo === 'audio' ? '🎤 (demo) aquí iría lo que dijiste en la nota de voz' : (d.pie || (d.tipo === 'imagen' ? '📷 Foto' : '📄 ' + d.nombre)), fila: l.length + 2, archivo: { id: id, mime: d.mime, nombre: d.nombre, tipo: d.tipo } });
+        l.push({ hora: Date.now() + 1, quien: 'Marco', texto: 'Modo demo: ya vi lo que mandaste.', fila: l.length + 2 });
         return l.slice();
       },
       archivo: function (id) { var a = archivosDemo[id]; if (!a) throw new Error('No existe'); return a; },
@@ -1999,7 +2006,7 @@
   function cargarEquipo() {
     return api('equipoLista').then(function (l) {
       var antes = E.eq.lista.length ? E.eq.lista[E.eq.lista.length - 1].hora + '|' + E.eq.lista.length : '';
-      E.eq.lista = l || []; E.eq.cargado = true;
+      E.eq.lista = (l || []).concat(E.eq.lista.filter(function (m) { return m.pendiente; })); E.eq.cargado = true;
       var ahora = E.eq.lista.length ? E.eq.lista[E.eq.lista.length - 1].hora + '|' + E.eq.lista.length : '';
       if (seccion() === 'equipo') { if (antes !== ahora || !E.eq.pintado) pintarMsgsEquipo(); marcarVistoEq(); }
       var tb = app.querySelector('.tabs'); if (tb) tb.outerHTML = tabs();
@@ -2016,16 +2023,21 @@
     if (viendo && (rapido || E.eq.tick % 2 === 0)) cargarEquipo().catch(function () {});
     else if (!viendo && E.eq.tick % 12 === 0) cargarEquipo().catch(function () {});
   }, 5000);
+  var TIPO_EQ = { imagen: 'image', audio: 'audio', documento: 'document' };
+  // Texto que el cerebro pone solo cuando no escribiste nada (no se repite debajo de la foto o el documento).
+  function textoAutoEq(m) { var a = m.archivo || {}; return (a.tipo === 'imagen' && m.texto === '📷 Foto') || (a.tipo === 'documento' && m.texto === '📄 ' + a.nombre); }
   function globosEquipo() {
     var yo_ = miNombreEq(), html = '', ultimoDia = '';
-    if (!E.eq.lista.length) return '<p class="vacio">' + (E.eq.cargado ? 'Aquí platican con Marco. Por ejemplo: «Marco, a la Dra. Romero la atiendo yo» o «¿a quién le escribiste hoy?»' : 'Cargando…') + '</p>';
+    if (!E.eq.lista.length) return '<p class="vacio">' + (E.eq.cargado ? 'Aquí platican con Marco. Por ejemplo: «Marco, a la Dra. Romero la atiendo yo» o «¿a quién le escribiste hoy?». También puedes mandarle fotos, notas de voz y documentos.' : 'Cargando…') + '</p>';
     E.eq.lista.forEach(function (m) {
       var d = dia(m.hora);
       if (d !== ultimoDia) { html += '<div class="aviso-centro">' + esc(d) + '</div>'; ultimoDia = d; }
-      var mio = m.quien === yo_;
-      html += '<div class="globo ' + (mio ? 'salida' : 'entrada') + (m.pendiente ? ' pendiente' : '') + '">' +
+      var mio = m.quien === yo_, a = m.archivo, medio = '';
+      if (a && TIPO_EQ[a.tipo]) medio = medioHtml({ tipo: TIPO_EQ[a.tipo], archivo: a.id ? { id: a.id, mime: a.mime, nombre: a.nombre } : { mime: a.mime, nombre: a.nombre }, local: m.local });
+      var txt = m.texto && !(a && textoAutoEq(m)) ? '<span class="txt">' + esc(m.texto) + '</span>' : '';
+      html += '<div class="globo ' + (mio ? 'salida' : 'entrada') + (medio ? ' con-medio' : '') + (m.pendiente ? ' pendiente' : '') + '">' +
         (mio ? '' : '<span class="marca">' + (m.quien === 'Marco' ? '🤖 Marco' : '👤 ' + esc(m.quien)) + '</span>') +
-        '<span class="txt">' + esc(m.texto) + '</span><span class="meta">' + (m.pendiente ? 'Enviando…' : hora(m.hora)) + '</span></div>';
+        medio + txt + '<span class="meta">' + (m.pendiente ? (a ? 'Subiendo…' : 'Enviando…') : hora(m.hora)) + '</span></div>';
     });
     var ult = E.eq.lista[E.eq.lista.length - 1];
     if (ult && ult.quien !== 'Marco' && !ult.pendiente && Date.now() - ult.hora < 5 * 60000) html += '<div class="aviso-centro" style="text-transform:none">Marco contesta en 1 o 2 minutos…</div>';
@@ -2036,12 +2048,89 @@
     var abajo = mm.scrollHeight - mm.scrollTop - mm.clientHeight < 80 || !E.eq.pintado;
     mm.innerHTML = globosEquipo(); E.eq.pintado = true;
     if (abajo) mm.scrollTop = mm.scrollHeight;
+    if (!mm._alCargar) { mm._alCargar = true; mm.addEventListener('load', function () { if (mm.scrollHeight - mm.scrollTop - mm.clientHeight < 400) mm.scrollTop = mm.scrollHeight; }, true); }
+    cargarMedios();
+  }
+  // Manda un texto o un archivo al chat Equipo: aparece al instante y se confirma cuando el cerebro lo guarda.
+  function mandarEq(tmp, llamada) {
+    E.eq.lista.push(tmp); pintarMsgsEquipo(); var mm = $('eqMsgs'); if (mm) mm.scrollTop = mm.scrollHeight;
+    return llamada().then(function (l) {
+      if (tmp.local && tmp.archivo) {
+        for (var i = (l || []).length - 1; i >= 0; i--) {
+          var a = l[i].archivo;
+          if (a && a.id && !E.medios[a.id] && a.tipo === tmp.archivo.tipo) { E.medios[a.id] = { url: tmp.local, nombre: a.nombre, promesa: Promise.resolve({ url: tmp.local, nombre: a.nombre }) }; break; }
+        }
+      }
+      var pend = E.eq.lista.filter(function (m) { return m.pendiente && m !== tmp; });
+      E.eq.lista = (l || []).concat(pend); E.eq.rapidoHasta = Date.now() + 4 * 60000; pintarMsgsEquipo(); marcarVistoEq();
+    }).catch(function (err) {
+      E.eq.lista = E.eq.lista.filter(function (m) { return m !== tmp; }); pintarMsgsEquipo(); toast('No se envió: ' + err.message, 'error');
+      throw err;
+    });
+  }
+  function archivoEq(tipo, nombre, mime, base64, pie, local) {
+    return mandarEq({ hora: Date.now(), quien: miNombreEq() || 'Yo', texto: pie || '', pendiente: true, archivo: { tipo: tipo, nombre: nombre, mime: mime }, local: local },
+      function () { return api('equipoEnviarArchivo', { tipo: tipo, nombre: nombre, mime: mime, base64: base64, pie: pie || '' }); });
+  }
+  function fotosEq(x) {
+    var files = x && x.length !== undefined && !(x instanceof Blob) ? Array.prototype.slice.call(x) : [x];
+    files = files.filter(Boolean); if (!files.length) return;
+    if (files.length > 10) { toast('Máximo 10 fotos a la vez', 'error'); files = files.slice(0, 10); }
+    prepararEnFila(files).then(function (fotos) {
+      hojaEnviar('<h2 class="hoja-titulo">' + (fotos.length > 1 ? 'Mandar ' + fotos.length + ' fotos a Marco' : 'Mandar foto a Marco') + '</h2>' +
+        '<div style="display:flex;gap:6px;overflow-x:auto">' + fotos.map(function (f) { return '<img class="vista-foto" style="' + (fotos.length > 1 ? 'width:120px;height:120px;object-fit:cover;flex:none' : '') + '" src="' + f.dataUrl + '" alt="Foto">'; }).join('') + '</div>' +
+        '<label class="oculto" for="pieEq">Comentario</label><input id="pieEq" class="campo" placeholder="Añade un comentario (opcional)">', function (h) {
+        var pie = h.querySelector('#pieEq').value.trim();
+        fotos.reduce(function (p, f, i) { return p.then(function () { return archivoEq('imagen', f.nombre, f.mime, f.base64, i === 0 ? pie : '', f.dataUrl).catch(function () {}); }); }, Promise.resolve());
+      });
+    }).catch(function (e) { toast(e.message, 'error'); });
+  }
+  function documentoEq(file) {
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) return toast('El archivo pesa más de 15 MB', 'error');
+    var mb = file.size > 1048576 ? (file.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(file.size / 1024)) + ' KB';
+    hojaEnviar('<h2 class="hoja-titulo">Mandar documento a Marco</h2><div class="medio doc grande"><span class="medio-ic">' + ICON.documento + '</span><span class="medio-textos"><b>' + esc(file.name) + '</b><span>' + mb + '</span></span></div>', function () {
+      leerBase64(file).then(function (f) { archivoEq('documento', file.name, file.type || 'application/octet-stream', f.base64, ''); }).catch(function (e) { toast(e.message, 'error'); });
+    });
+  }
+  // Nota de voz: igual que en los chats. Marco la recibe pasada a texto.
+  function vozEq() {
+    var form = $('eqForm');
+    if (!form || form.querySelector('.grabando')) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Este aparato no deja grabar audio aquí', 'error');
+    var tipos = ['audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/aac'], mime = '';
+    for (var i = 0; i < tipos.length; i++) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(tipos[i])) { mime = tipos[i]; break; }
+    if (!mime) return toast('Este navegador no puede grabar audio', 'error');
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var rec = new MediaRecorder(stream, { mimeType: mime }), partes = [], inicio = Date.now(), cancelado = false;
+      var barra = document.createElement('div'); barra.className = 'grabando';
+      barra.innerHTML = '<button type="button" class="extra-btn" data-g="cancelar" aria-label="Cancelar">' + ICON.basura + '</button><span class="grab-punto"></span><span class="grab-tiempo">0:00</span><span class="grab-texto">Grabando…</span><button type="button" class="enviar" data-g="enviar" aria-label="Enviar nota de voz">' + ICON.mandar + '</button>';
+      form.appendChild(barra);
+      var reloj = setInterval(function () { var sg = Math.floor((Date.now() - inicio) / 1000); barra.querySelector('.grab-tiempo').textContent = Math.floor(sg / 60) + ':' + String(sg % 60).padStart(2, '0'); }, 500);
+      var salir = function () { if (rec.state !== 'inactive') { cancelado = true; rec.stop(); } };
+      window.addEventListener('hashchange', salir, { once: true });
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) partes.push(e.data); };
+      rec.onstop = function () {
+        clearInterval(reloj); stream.getTracks().forEach(function (t) { t.stop(); }); barra.remove();
+        if (cancelado || !partes.length) return;
+        var blob = new Blob(partes, { type: mime.split(';')[0] });
+        var nombre = 'audio' + (mime.indexOf('ogg') > -1 ? '.ogg' : mime.indexOf('webm') > -1 ? '.webm' : '.m4a');
+        leerBase64(blob).then(function (f) { archivoEq('audio', nombre, blob.type, f.base64, '', URL.createObjectURL(blob)).catch(function () {}); });
+      };
+      barra.querySelector('[data-g="cancelar"]').onclick = function () { cancelado = true; rec.stop(); };
+      barra.querySelector('[data-g="enviar"]').onclick = function () { rec.stop(); };
+      rec.start();
+    }).catch(function () { toast('No hay permiso para usar el micrófono', 'error'); });
   }
   function vistaEquipo() {
     E.telSel = ''; E.vista = 'equipo'; E.eq.pintado = false;
     var nota = '<div class="aviso-centro" style="text-transform:none;max-width:520px;text-align:center">Chat interno con Marco. Los doctores no ven nada de aquí. Dile a quién atiendes tú, pregúntale qué ha hecho o pídele que regrese con un doctor.</div>';
-    var caja = '<form class="redactar" id="eqForm"><div class="escribir"><label class="oculto" for="eqTxt">Escríbele a Marco</label>' +
-      '<textarea id="eqTxt" rows="1" placeholder="Escríbele a Marco"></textarea><button class="enviar" id="eqEnviar" aria-label="Enviar">' + ICON.mandar + '</button></div></form>';
+    var caja = '<form class="redactar" id="eqForm" autocomplete="off"><div class="escribir">' +
+      '<button type="button" class="extra-btn" id="eqMas" aria-label="Adjuntar">' + ICON.mas + '</button>' +
+      '<label class="oculto" for="eqTxt">Escríbele a Marco</label><textarea id="eqTxt" rows="1" placeholder="Escríbele a Marco"></textarea>' +
+      '<button type="button" class="extra-btn solo-cel" id="eqCamara" aria-label="Cámara">' + ICON.camara + '</button>' +
+      '<button type="button" class="extra-btn micro" id="eqMicro" aria-label="Grabar nota de voz">' + ICON.micro + '</button>' +
+      '<button class="enviar" id="eqEnviar" aria-label="Enviar">' + ICON.mandar + '</button></div></form>';
     if (esCompu()) app.innerHTML = barraEscritorio() + '<div style="flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:820px;margin:0 auto;background:var(--chat)">' +
       '<div style="padding:10px 12px 0;display:flex;justify-content:center">' + nota + '</div><div class="mensajes" id="eqMsgs"></div>' + caja + '</div>';
     else {
@@ -2052,20 +2141,32 @@
     }
     enlazarComunes();
     pintarMsgsEquipo();
-    var ta = $('eqTxt');
-    ta.addEventListener('input', function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
+    var ta = $('eqTxt'), caj = ta.parentNode;
+    function ajustar() { ta.style.height = 'auto'; if (ta.value) ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; else ta.style.height = ''; caj.classList.toggle('con-texto', !!ta.value.trim()); $('eqEnviar').disabled = !ta.value.trim(); }
+    ta.addEventListener('input', ajustar); ajustar();
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && esCompu()) { e.preventDefault(); mandar(); } });
     $('eqForm').onsubmit = function (e) { e.preventDefault(); mandar(); };
+    $('eqMas').onclick = function () {
+      var ops = [['fotos', 'Fotos', 'fotos'], ['camara2', 'Cámara', 'camara'], ['documento', 'Documento', 'documento']];
+      abrirHoja('<div class="adjuntar">' + ops.map(function (o) {
+        return '<button type="button" class="adjuntar-op" data-op="' + o[2] + '"><span class="adjuntar-ic ' + o[2] + '">' + ICON[o[0]] + '</span><span>' + o[1] + '</span></button>';
+      }).join('') + '</div>', function (h) {
+        h.querySelectorAll('.adjuntar-op').forEach(function (b) {
+          b.onclick = function () {
+            var op = b.getAttribute('data-op'); cerrarHoja();
+            if (op === 'fotos') elegirArchivo('image/*', false, fotosEq, true);
+            else if (op === 'camara') elegirArchivo('image/*', true, fotosEq);
+            else elegirArchivo('', false, documentoEq);
+          };
+        });
+      });
+    };
+    $('eqCamara').onclick = function () { elegirArchivo('image/*', true, fotosEq); };
+    $('eqMicro').onclick = vozEq;
     function mandar() {
       var t = ta.value.trim(); if (!t) return;
-      ta.value = ''; ta.style.height = 'auto';
-      var tmp = { hora: Date.now(), quien: miNombreEq() || 'Yo', texto: t, pendiente: true };
-      E.eq.lista.push(tmp); pintarMsgsEquipo(); var mm = $('eqMsgs'); if (mm) mm.scrollTop = mm.scrollHeight;
-      api('equipoEnviar', t).then(function (l) {
-        E.eq.lista = l || []; E.eq.rapidoHasta = Date.now() + 4 * 60000; pintarMsgsEquipo(); marcarVistoEq();
-      }).catch(function (err) {
-        E.eq.lista = E.eq.lista.filter(function (m) { return m !== tmp; }); pintarMsgsEquipo(); ta.value = t; toast(err.message, 'error');
-      });
+      ta.value = ''; ajustar();
+      mandarEq({ hora: Date.now(), quien: miNombreEq() || 'Yo', texto: t, pendiente: true }, function () { return api('equipoEnviar', t); }).catch(function () { ta.value = t; ajustar(); });
     }
     cargarEquipo().catch(function (e) { toast(e.message, 'error'); });
   }
