@@ -2016,7 +2016,7 @@
     });
   }
   // Con 6 pestañas en el celular, las letras van un poco más chicas para que quepan.
-  (function () { var st = document.createElement('style'); st.textContent = 'html:not(.con-teclado) #eqForm{margin-bottom:var(--eq-tabs,0px)} .tabs .tab span{font-size:10px;letter-spacing:-.2px;white-space:nowrap}'; document.head.appendChild(st); })();
+  (function () { var st = document.createElement('style'); st.textContent = '#eqForm{margin-bottom:var(--eq-tabs,0px)} #eqForm.escribiendo{margin-bottom:0} #eqForm.escribiendo ~ .tabs{display:none} .tabs .tab span{font-size:10px;letter-spacing:-.2px;white-space:nowrap}'; document.head.appendChild(st); })();
   // Abre al instante con lo último guardado en el aparato y lo actualiza al entrar a la app.
   try { var eqGuardado = JSON.parse(localStorage.getItem('sc_eq_lista') || '[]'); if (eqGuardado && eqGuardado.length) E.eq.lista = eqGuardado; } catch (e) {}
   setTimeout(function () { if (E.sesion) cargarEquipo().catch(function () {}); }, 2500);
@@ -2149,6 +2149,9 @@
     var ta = $('eqTxt'), caj = ta.parentNode;
     function ajustar() { ta.style.height = 'auto'; if (ta.value) ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; else ta.style.height = ''; caj.classList.toggle('con-texto', !!ta.value.trim()); $('eqEnviar').disabled = !ta.value.trim(); }
     ta.addEventListener('input', ajustar); ajustar();
+    // Mientras escribes, las pestañas se esconden para que no tapen la caja (vuelven al cerrar el teclado).
+    ta.addEventListener('focus', function () { if (!esCompu()) $('eqForm').classList.add('escribiendo'); });
+    ta.addEventListener('blur', function () { setTimeout(function () { var f = $('eqForm'); if (f && document.activeElement !== ta) f.classList.remove('escribiendo'); }, 150); });
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && esCompu()) { e.preventDefault(); mandar(); } });
     $('eqForm').onsubmit = function (e) { e.preventDefault(); mandar(); };
     $('eqMas').onclick = function () {
