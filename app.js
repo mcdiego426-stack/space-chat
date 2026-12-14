@@ -337,6 +337,30 @@
       },
       pausarMarco: function (id, quien) { var c = buscar(id); if (!c) throw new Error('Contacto no encontrado'); var p = {}; try { p = typeof c.perfil === 'string' ? JSON.parse(c.perfil || '{}') : (c.perfil || {}); } catch (e) {} p.pausa = quien === 'humberto' ? 'humberto' : 'diego'; c.perfil = p; return { pausa: p.pausa }; },
       retomarMarco: function (id) { var c = buscar(id); if (!c) throw new Error('Contacto no encontrado'); var p = {}; try { p = typeof c.perfil === 'string' ? JSON.parse(c.perfil || '{}') : (c.perfil || {}); } catch (e) {} delete p.pausa; c.perfil = p; return { pausa: '' }; },
+      seguimientoLista: function () {
+        var st = (window._segDemo = window._segDemo || {});
+        return { items: cs.filter(function (c) { return c.etapa === 'Interesado' || c.etapa === 'Cita' || st[c.telefono]; }).map(function (c) {
+          var s = st[c.telefono] || {}, p = {};
+          try { p = typeof c.perfil === 'string' ? JSON.parse(c.perfil || '{}') : (c.perfil || {}); } catch (e) {}
+          var auto = c.etapa === 'Cita' ? 'caliente' : (msgs[c.telefono] || []).some(function (m) { return m.direccion === 'entrada' && m.tipo === 'text'; }) ? 'tibio' : 'frio';
+          return { id: c.telefono, telefono: c.telefono, titulo: c.titulo, nombre: c.nombre, apellido: c.apellido, especialidad: c.especialidad, lote: String(c.lote || ''), etapa: c.etapa,
+            ultimoMsg: c.ultimoMsg, ultimaHora: c.ultimaHora, ultimaEntrada: c.ultimaHora, pidio: c.ultimoMsg, pausa: p.pausa || '', prioridadAuto: auto, prioridad: s.prioridad || auto,
+            prioridadManual: !!s.prioridad, estado: s.estado || '', proximoPaso: s.proximoPaso || '', fechaProxima: s.fechaProxima || '', motivoDescarte: s.motivoDescarte || '', citaCuando: s.citaCuando || '' };
+        }), vistos: window._segVistos || {} };
+      },
+      seguimientoVisto: function (q) { window._segVistos = window._segVistos || {}; window._segVistos[q] = Date.now(); return { quien: q, visto: Date.now() }; },
+      seguimientoGuardar: function (id, ch) {
+        var c = buscar(id); if (!c) throw new Error('No encontré a ese doctor.');
+        var st = (window._segDemo = window._segDemo || {}), s = st[c.telefono] || (st[c.telefono] = {}), av = [], p = {};
+        ['prioridad', 'estado', 'proximoPaso', 'fechaProxima', 'motivoDescarte'].forEach(function (k) { if (ch[k] !== undefined) s[k] = ch[k]; });
+        try { p = typeof c.perfil === 'string' ? JSON.parse(c.perfil || '{}') : (c.perfil || {}); } catch (e) {}
+        if (ch.estado === 'cita') { s.citaCuando = ch.citaFecha + ' ' + ch.citaHora + ' · ' + (ch.citaTipo || ''); c.etapa = 'Cita'; av.push('etapa Cita'); }
+        if (ch.estado === 'descartado') { c.etapa = 'BAJA'; p.pausa = ch.quien || 'diego'; av.push('etapa BAJA', 'Marco en pausa'); }
+        if (ch.atiendo) { p.pausa = ch.atiendo; av.push('Marco en pausa'); }
+        c.perfil = p;
+        var r = Demo.seguimientoLista().items.filter(function (x) { return x.telefono === c.telefono; })[0] || {};
+        r.avisos = av; return r;
+      },
       archivo: function (id) { var a = archivosDemo[id]; if (!a) throw new Error('No existe'); return a; },
       // Simula que un doctor escribe (solo demo): llamar desde la consola con Demo.llega()
       _llega: function () { var c = cs[1], h = new Date().toISOString(); (msgs[c.telefono] = msgs[c.telefono] || []).push({ direccion: 'entrada', tipo: 'text', texto: '¿Tienen estacionamiento?', estado: 'recibido', hora: h }); c.ultimoMsg = '¿Tienen estacionamiento?'; c.ultimaHora = h; c.sinLeer = (c.sinLeer || 0) + 1; c.ventanaHasta = new Date(Date.now() + 24 * 3600e3).toISOString(); }
@@ -433,14 +457,14 @@
     function t(id, txt, ic, extra) { return '<a class="tab' + (s === id ? ' activo' : '') + '" href="#' + id + '">' + ic + '<span>' + txt + '</span>' + (extra || '') + '</a>'; }
     return '<nav class="tabs solo-cel" style="grid-template-columns:repeat(6,minmax(0,1fr))" aria-label="Secciones">' +
       t('chats', 'Chats', ICON.chat, n ? '<span class="punto">' + n + '</span>' : '') +
-      t('interesados', 'Interesados', ICON.estrella, nInt() ? '<span class="punto">' + nInt() + '</span>' : '') + t('contactos', 'Contactos', ICON.personas) + t('equipo', 'Equipo', ICON.marco, nEq() ? '<span class="punto">' + nEq() + '</span>' : '') + t('campanas', 'Campañas', ICON.enviar) + t('semaforo', 'Semáforo', ICON.semaforo) + '</nav>';
+      t('seguimiento', 'Seguimiento', ICON.estrella, nSeg() ? '<span class="punto">' + nSeg() + '</span>' : '') + t('contactos', 'Contactos', ICON.personas) + t('equipo', 'Equipo', ICON.marco, nEq() ? '<span class="punto">' + nEq() + '</span>' : '') + t('campanas', 'Campañas', ICON.enviar) + t('semaforo', 'Semáforo', ICON.semaforo) + '</nav>';
   }
   function barraEscritorio() {
     var s = seccion(), n = totalSinLeer();
     function b(id, txt, extra) { return '<a class="' + (s === id ? 'activo' : '') + '" href="#' + id + '">' + txt + (extra || '') + '</a>'; }
     return '<header class="barra escritorio solo-escritorio">' +
       '<div class="marca-app"><div class="login-icono chico">' + ICON.chat.replace('currentColor', '#0B6B4F') + '</div><b>Space Chat</b>' + (DEMO ? '<span class="badge demo">Demo</span>' : '') + '</div>' +
-      '<nav class="nav-escritorio" aria-label="Secciones">' + b('chats', 'Chats', n ? ' <span class="contador mini">' + n + '</span>' : '') + b('interesados', 'Nuevos interesados', nInt() ? ' <span class="contador mini">' + nInt() + '</span>' : '') + b('contactos', 'Contactos') + b('equipo', 'Equipo', nEq() ? ' <span class="contador mini">' + nEq() + '</span>' : '') + b('campanas', 'Campañas') + b('semaforo', 'Semáforo') + '</nav>' +
+      '<nav class="nav-escritorio" aria-label="Secciones">' + b('chats', 'Chats', n ? ' <span class="contador mini">' + n + '</span>' : '') + b('seguimiento', 'Seguimiento', nSeg() ? ' <span class="contador mini">' + nSeg() + '</span>' : '') + b('contactos', 'Contactos') + b('equipo', 'Equipo', nEq() ? ' <span class="contador mini">' + nEq() + '</span>' : '') + b('campanas', 'Campañas') + b('semaforo', 'Semáforo') + '</nav>' +
       '<div class="barra-der"><button class="icono-btn" data-accion="marco" aria-label="Pedirle a Marco que revise" title="Pedirle a Marco que revise">' + ICON.marco + '</button><button class="icono-btn" data-accion="notif" aria-label="Activar notificaciones" title="Activar notificaciones">' + ICON.campana + '</button>' +
       '<span class="quien">' + esc(E.sesion.nombre || E.sesion.correo) + '</span><button class="icono-btn" data-accion="salir" aria-label="Cerrar sesión" title="Cerrar sesión">' + ICON.salir + '</button></div></header>';
   }
@@ -540,7 +564,8 @@
     if (r === 'contactos') return vistaContactos();
     if (r === 'campanas') return vistaCampanas();
     if (r === 'semaforo') return vistaSemaforo();
-    if (r === 'interesados') return vistaInteresados();
+    if (r === 'interesados') { location.replace('#seguimiento'); return; }
+    if (r === 'seguimiento') return vistaSeguimiento();
     if (r === 'equipo') return vistaEquipo();
     if (r.indexOf('chat/') === 0) return vistaChats(decodeURIComponent(r.slice(5)));
     return vistaChats('');
@@ -2270,6 +2295,225 @@
     E.pintarInt();
     sincronizar().then(function () { E.pintarInt(); }).catch(function () {});
   }
+
+  // ================================================================== SEGUIMIENTO (14 dic · reemplaza a "Nuevos interesados")
+  // Tarjetas de los doctores Interesados y con Cita: prioridad, estado, próximo paso y fecha. Se guarda en la pestaña
+  // "Seguimiento" de la hoja. Lo que ya se tenía se enseña al instante y se actualiza solo.
+  var SEG_EST = { contacto: 'En contacto', nocontesto: 'No contestó', cita: 'Cita agendada', descartado: 'Descartado' };
+  var SEG_PRI = { caliente: '🔥', tibio: '🟡', frio: '⚪' };
+  var SEG_PRI_TXT = { caliente: '🔥 Caliente', tibio: '🟡 Tibio', frio: '⚪ Frío' };
+  (function () { try { var g = JSON.parse(localStorage.getItem('sc_seg') || 'null'); if (g && g.items) E.seg = g; } catch (e) {} })();
+  (function () {
+    var st = document.createElement('style');
+    st.textContent = '.seg-buscar{width:100%;box-sizing:border-box;height:42px;border:1px solid #D5DED9;border-radius:12px;padding:0 12px;font-size:16px;background:#fff;margin:4px 0 8px}' +
+      '.seg-card{display:flex;flex-direction:column;gap:8px;background:#fff;border-radius:14px;padding:12px;box-shadow:var(--sombra);margin-bottom:10px;border:1px solid transparent}' +
+      '.seg-card.vence{background:#FFF8DB;border-color:#F0D35B}' +
+      '.seg-card.nuevo{box-shadow:inset 4px 0 0 var(--verde),var(--sombra)}' +
+      '.seg-fila{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}' +
+      '.seg-nom{font-weight:700;font-size:15.5px;color:#1F2A25}' +
+      '.seg-sub{font-size:13px;color:#5C6B64;margin-top:2px}' +
+      '.seg-est{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;background:#EEF2F0;color:#3F4A45;white-space:nowrap}' +
+      '.seg-est.contacto{background:#E3EEFB;color:#2A5C99}.seg-est.nocontesto{background:#FDEBD9;color:#9A5414}.seg-est.cita{background:#DDF3E6;color:#0B6B4F}.seg-est.descartado{background:#ECECEC;color:#6B6B6B}' +
+      '.seg-pidio{background:#F3F6F4;border-radius:10px;padding:8px 10px;font-size:14px;color:#3F4A45;overflow-wrap:anywhere}' +
+      '.seg-paso{font-size:14px;color:#1F2A25}.seg-paso b{color:#0B6B4F}.seg-card.vence .seg-paso b{color:#8A6100}' +
+      '.seg-btns{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:8px}.seg-btns .boton-sec{height:auto;min-height:40px;padding:8px 6px;display:flex;align-items:center;justify-content:center;text-decoration:none;font-size:14px}' +
+      '.seg-nuevo{white-space:nowrap;font-size:11px;font-weight:700;color:#fff;background:var(--verde);border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:2px}' +
+      '.seg-ops{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:6px 0 12px}.seg-ops.tres{grid-template-columns:repeat(3,1fr)}' +
+      '.seg-op{border:1.5px solid #D5DED9;background:#fff;border-radius:12px;padding:10px 6px;font-size:14.5px;color:#1F2A25;cursor:pointer}' +
+      '.seg-op.sel{border-color:#0B6B4F;background:#EAF5EF;color:#0B6B4F;font-weight:600}' +
+      '.seg-lbl{display:block;font-size:13px;font-weight:600;color:#5C6B64;margin:4px 0 6px}' +
+      '.seg-rapidas{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}.seg-rapidas button{border:1px solid #D5DED9;background:#fff;border-radius:999px;padding:5px 11px;font-size:13px;color:#3F4A45;cursor:pointer}' +
+      '.seg-aviso{background:#FFF4E5;border-radius:10px;padding:8px 10px;font-size:13px;color:#8A4B00;margin:4px 0 10px}' +
+      '.seg-check{display:flex;gap:10px;align-items:center;font-size:14.5px;margin:4px 0 12px}' +
+      '.seg-dos{display:grid;grid-template-columns:1fr 1fr;gap:8px}';
+    document.head.appendChild(st);
+  })();
+  function segYo() { var y = yo(); return y ? y.id : 'diego'; }
+  function segHoy(dias) { var d = new Date(); d.setDate(d.getDate() + (dias || 0)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function segFechaBonita(f) {
+    if (!f) return '';
+    if (f === segHoy()) return 'hoy'; if (f === segHoy(1)) return 'mañana'; if (f === segHoy(-1)) return 'ayer';
+    var d = new Date(f + 'T12:00:00'); return isNaN(d) ? f : d.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' });
+  }
+  function segCitaBonita(t) {
+    var m = /^(\d{4}-\d{2}-\d{2}) (\d{1,2}):(\d{2})(.*)$/.exec(String(t || '')); if (!m) return t;
+    var d = new Date(); d.setHours(Number(m[2]), Number(m[3]), 0, 0);
+    return segFechaBonita(m[1]) + ' ' + d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }) + m[4];
+  }
+  function segVisto() { var s = E.seg; return (s && s.vistos && s.vistos[segYo()]) || 0; }
+  function segEsNuevo(x, visto) {
+    var t = new Date(x.ultimaEntrada || 0).getTime() || 0;
+    if (!visto) return t > Date.now() - 3 * 864e5;
+    return t > visto;
+  }
+  function segVence(x) { return !!x.fechaProxima && x.fechaProxima <= segHoy() && x.estado !== 'cita' && x.estado !== 'descartado'; }
+  function segActivos() { return ((E.seg && E.seg.items) || []).filter(function (x) { return x.estado !== 'descartado'; }); }
+  function nSeg() { if (!E.sesion || !E.seg) return 0; var v = segVisto(); return segActivos().filter(function (x) { return segEsNuevo(x, v); }).length; }
+  function segGuardarCache() { try { localStorage.setItem('sc_seg', JSON.stringify(E.seg)); } catch (e) {} }
+  function cargarSeguimiento() {
+    if (E.segCargando) return E.segCargando;
+    E.segCargando = api('seguimientoLista').then(function (r) {
+      E.segCargando = null;
+      if (!r || !r.items) return E.seg;
+      var vistosLocal = E.seg && E.seg.vistos || {};
+      ['diego', 'humberto'].forEach(function (k) { if ((vistosLocal[k] || 0) > ((r.vistos || {})[k] || 0)) { r.vistos = r.vistos || {}; r.vistos[k] = vistosLocal[k]; } });
+      E.seg = r; segGuardarCache();
+      return r;
+    }, function (e) { E.segCargando = null; throw e; });
+    return E.segCargando;
+  }
+  function segPorId(id) { return segActivosYTodos().filter(function (x) { return x.id === id || x.telefono === id; })[0]; }
+  function segActivosYTodos() { return (E.seg && E.seg.items) || []; }
+  function segOrden(a, b) {
+    var p = { caliente: 0, tibio: 1, frio: 2 }, va = segVence(a) ? 0 : 1, vb = segVence(b) ? 0 : 1;
+    if (va !== vb) return va - vb;
+    var pa = p[a.prioridad] == null ? 3 : p[a.prioridad], pb = p[b.prioridad] == null ? 3 : p[b.prioridad];
+    if (pa !== pb) return pa - pb;
+    return String(b.ultimaEntrada || b.ultimaHora || '').localeCompare(String(a.ultimaEntrada || a.ultimaHora || ''));
+  }
+  function segTarjeta(x, visto) {
+    var nuevo = segEsNuevo(x, visto), vence = segVence(x), tel = x.telefono;
+    var est = x.estado ? '<span class="seg-est ' + esc(x.estado) + '">' + esc(SEG_EST[x.estado] || x.estado) + '</span>' : '<span class="seg-est">Sin seguimiento</span>';
+    var sub = [x.especialidad, x.lote ? 'Lote ' + x.lote : '', x.etapa && x.etapa !== 'Interesado' ? x.etapa : ''].filter(Boolean).join(' · ');
+    var pidio = x.pidio || x.ultimoMsg || '';
+    var paso = x.estado === 'descartado' ? (x.motivoDescarte ? '<div class="seg-paso">Motivo: ' + esc(x.motivoDescarte) + '</div>' : '')
+      : x.estado === 'cita' && x.citaCuando ? '<div class="seg-paso">📅 Cita: <b>' + esc(segCitaBonita(x.citaCuando)) + '</b></div>'
+      : (x.proximoPaso || x.fechaProxima) ? '<div class="seg-paso">➡ ' + esc(x.proximoPaso || 'Siguiente paso') + (x.fechaProxima ? ' · <b>' + esc(vence && x.fechaProxima < segHoy() ? 'vencido (' + segFechaBonita(x.fechaProxima) + ')' : segFechaBonita(x.fechaProxima)) + '</b>' : '') + '</div>' : '';
+    var quien = x.pausa ? ' · ⏸ ' + esc(NOMBRE_PAUSA[x.pausa] || x.pausa) : '';
+    return '<section class="seg-card' + (vence ? ' vence' : '') + (nuevo ? ' nuevo' : '') + '" data-seg="' + esc(x.id || tel) + '">' +
+      '<div class="seg-fila"><div style="min-width:0;flex:1"><div class="seg-nom"><span title="' + esc((SEG_PRI_TXT[x.prioridad] || '') + (x.prioridadManual ? ' (a mano)' : ' (automática)')) + '">' + (SEG_PRI[x.prioridad] || '⚪') + '</span> ' + esc(nombreDe(x)) + (nuevo ? '<span class="seg-nuevo">Nuevo</span>' : '') + '</div>' +
+      '<div class="seg-sub">' + esc(sub) + quien + '</div></div>' +
+      '<div style="text-align:right;flex:none"><div class="nota" style="margin:0 0 4px">' + esc(horaCorta(x.ultimaEntrada || x.ultimaHora)) + '</div>' + est + '</div></div>' +
+      (pidio ? '<div class="seg-pidio">«' + esc(pidio) + '»</div>' : '') + paso +
+      '<div class="seg-btns">' + (tel ? '<a class="boton-sec" href="tel:+' + esc(tel) + '" data-seg-llamar="' + esc(x.id || tel) + '">📞 Llamar</a>' : '<span></span>') +
+      (tel ? '<a class="boton-sec" href="#chat/' + esc(tel) + '">💬 Chat</a>' : '<span></span>') +
+      '<button type="button" class="boton" style="height:auto;min-height:40px;padding:8px 6px;font-size:14px" data-seg-editar="' + esc(x.id || tel) + '">✏️ Actualizar</button></div></section>';
+  }
+  function vistaSeguimiento() {
+    // "Nuevo" = llegó después de la última vez que TÚ abriste Seguimiento (se guarda en el cerebro, sirve en cualquier aparato).
+    if (E.vista !== 'seguimiento' || E.segVistoAntes == null) E.segVistoAntes = segVisto();
+    E.telSel = ''; E.vista = 'seguimiento';
+    if (!E.filtroSeg) E.filtroSeg = 'todos';
+    var cuerpo = '<input id="segBuscar" class="seg-buscar" type="search" placeholder="Buscar doctor…" autocomplete="off" value="' + esc(E.segBusca || '') + '">' +
+      '<div class="chips claros" id="segChips" style="flex-wrap:wrap"></div><div id="segLista"></div>';
+    if (esCompu()) app.innerHTML = barraEscritorio() + '<div class="contenido"><div class="pagina angosta"><h1>Seguimiento</h1>' + cuerpo + '</div></div>';
+    else app.innerHTML = '<header class="barra"><h1>Seguimiento</h1></header><div class="contenido"><div class="pagina">' + cuerpo + '</div></div>' + tabs();
+    enlazarComunes();
+    var inp = $('segBuscar');
+    inp.oninput = function () { E.segBusca = inp.value; dibujarLista(); };
+    function dibujarLista() {
+      if (seccion() !== 'seguimiento' || !$('segLista')) return;
+      var todos = segActivosYTodos(), activos = todos.filter(function (x) { return x.estado !== 'descartado'; }), v = E.segVistoAntes;
+      var grupos = {
+        todos: activos,
+        calientes: activos.filter(function (x) { return x.prioridad === 'caliente'; }),
+        nuevos: activos.filter(function (x) { return segEsNuevo(x, v); }),
+        hoy: activos.filter(segVence),
+        descartados: todos.filter(function (x) { return x.estado === 'descartado'; })
+      };
+      var nombres = [['todos', 'Todos'], ['calientes', '🔥 Calientes'], ['nuevos', '🆕 Nuevos'], ['hoy', '📅 Me toca hoy'], ['descartados', 'Descartados']];
+      $('segChips').innerHTML = nombres.map(function (n) { return '<button type="button" class="chip' + (E.filtroSeg === n[0] ? ' activo' : '') + '" data-fseg="' + n[0] + '">' + n[1] + ' · ' + grupos[n[0]].length + '</button>'; }).join('');
+      $('segChips').querySelectorAll('[data-fseg]').forEach(function (b) { b.onclick = function () { E.filtroSeg = b.getAttribute('data-fseg'); dibujarLista(); var sc = scrollerDe(); if (sc) sc.scrollTop = 0; }; });
+      var q = sinAcentos(E.segBusca || '').trim(), l = (grupos[E.filtroSeg] || activos).slice();
+      if (q) l = l.filter(function (x) { return sinAcentos(nombreDe(x) + ' ' + (x.especialidad || '')).indexOf(q) >= 0; });
+      l.sort(segOrden);
+      var html = !E.seg ? '<p class="nota">Cargando…</p>' : !l.length ? '<p class="vacio">' + (q ? 'Nadie con ese nombre aquí.' : E.filtroSeg === 'hoy' ? 'Nada pendiente para hoy. 👌' : E.filtroSeg === 'nuevos' ? 'No hay nada nuevo. 👌' : 'No hay doctores aquí.') + '</p>'
+        : l.map(function (x) { return segTarjeta(x, v); }).join('');
+      var lista = $('segLista');
+      if (lista.getAttribute('data-html') === html) return;
+      lista.setAttribute('data-html', html); lista.innerHTML = html;
+      lista.querySelectorAll('[data-seg-editar]').forEach(function (b) { b.onclick = function () { var x = segPorId(b.getAttribute('data-seg-editar')); if (x) editarSeguimiento(x); }; });
+    }
+    E.pintarSeg = dibujarLista;
+    dibujarLista();
+    cargarSeguimiento().then(function () {
+      dibujarLista();
+      var yoId = segYo();
+      api('seguimientoVisto', yoId).then(function (r) { if (E.seg && r) { E.seg.vistos = E.seg.vistos || {}; E.seg.vistos[yoId] = r.visto; segGuardarCache(); segPuntoTab(); } }).catch(function () {});
+    }).catch(function (e) { if (!E.seg) { var l = $('segLista'); if (l) l.innerHTML = '<p class="vacio">No se pudo cargar: ' + esc(e.message) + '</p>'; } });
+  }
+  function editarSeguimiento(x) {
+    var st = { prioridad: x.prioridadManual ? x.prioridad : '', estado: x.estado || '', atiendo: false };
+    var hora0 = '11:00', fecha0 = segHoy(1);
+    abrirHoja('<h2 class="hoja-titulo">' + esc(nombreDe(x)) + '</h2>' +
+      '<span class="seg-lbl">Prioridad</span><div class="seg-ops tres" id="sgPri">' + ['caliente', 'tibio', 'frio'].map(function (p) { return '<button type="button" class="seg-op" data-p="' + p + '">' + SEG_PRI_TXT[p] + '</button>'; }).join('') + '</div>' +
+      '<p class="nota" id="sgPriNota" style="margin:-6px 0 10px"></p>' +
+      '<span class="seg-lbl">¿Cómo va?</span><div class="seg-ops" id="sgEst">' + ['contacto', 'nocontesto', 'cita', 'descartado'].map(function (e) { return '<button type="button" class="seg-op" data-e="' + e + '">' + SEG_EST[e] + '</button>'; }).join('') + '</div>' +
+      '<div id="sgCita" style="display:none"><span class="seg-lbl">Día y hora de la cita</span><div class="seg-dos"><input id="sgCitaF" class="campo" type="date" value="' + fecha0 + '"><input id="sgCitaH" class="campo" type="time" value="' + hora0 + '"></div>' +
+      '<div class="seg-ops tres" id="sgTipo" style="margin-top:8px">' + ['Presencial', 'Llamada', 'Videollamada'].map(function (t, i) { return '<button type="button" class="seg-op' + (i ? '' : ' sel') + '" data-t="' + t + '">' + t + '</button>'; }).join('') + '</div>' +
+      '<p class="nota" style="margin:-4px 0 10px">Se pone en el calendario de citas y el doctor pasa a etapa Cita. No se le manda mensaje.</p></div>' +
+      '<div id="sgDesc" style="display:none"><span class="seg-lbl">¿Por qué se descarta?</span><input id="sgMotivo" class="campo" placeholder="Ej. ya compró en otro lado" value="' + esc(x.motivoDescarte || '') + '">' +
+      '<div class="seg-aviso">Pasa a etapa BAJA: ya no se le podrá escribir desde Space Chat y Marco se pone en pausa.</div></div>' +
+      '<div id="sgPasoBox"><span class="seg-lbl">Próximo paso</span><input id="sgPaso" class="campo" placeholder="Ej. llamarle para fijar cita" value="' + esc(x.proximoPaso || '') + '">' +
+      '<span class="seg-lbl" style="margin-top:10px">¿Cuándo?</span><input id="sgFecha" class="campo" type="date" value="' + esc(x.fechaProxima || '') + '">' +
+      '<div class="seg-rapidas">' + [['Hoy', 0], ['Mañana', 1], ['En 3 días', 3], ['En 1 semana', 7]].map(function (r) { return '<button type="button" data-d="' + r[1] + '">' + r[0] + '</button>'; }).join('') + '<button type="button" data-d="">Sin fecha</button></div></div>' +
+      (x.pausa ? '<p class="nota" style="margin:0 0 12px">⏸ Marco ya está en pausa con este doctor (lo atiende ' + esc(NOMBRE_PAUSA[x.pausa] || x.pausa) + ').</p>'
+        : '<label class="seg-check"><input type="checkbox" id="sgAtiendo"> Lo atiendo yo (Marco deja de escribirle)</label>') +
+      '<div class="hoja-botones"><button class="boton-sec" data-r="no">Cancelar</button><button class="boton" data-r="si">Guardar</button></div>', function (h) {
+      function q(s) { return h.querySelector(s); }
+      function marcar() {
+        h.querySelectorAll('#sgPri .seg-op').forEach(function (o) { o.classList.toggle('sel', (st.prioridad || x.prioridadAuto) === o.getAttribute('data-p')); });
+        q('#sgPriNota').textContent = st.prioridad ? 'Puesta a mano. Toca la misma otra vez para volver a la automática.' : 'Automática (según lo que ha escrito el doctor).';
+        h.querySelectorAll('#sgEst .seg-op').forEach(function (o) { o.classList.toggle('sel', st.estado === o.getAttribute('data-e')); });
+        q('#sgCita').style.display = st.estado === 'cita' ? '' : 'none';
+        q('#sgDesc').style.display = st.estado === 'descartado' ? '' : 'none';
+        q('#sgPasoBox').style.display = st.estado === 'descartado' ? 'none' : '';
+      }
+      h.querySelectorAll('#sgPri .seg-op').forEach(function (o) { o.onclick = function () { var p = o.getAttribute('data-p'); st.prioridad = st.prioridad === p ? '' : p; marcar(); }; });
+      h.querySelectorAll('#sgEst .seg-op').forEach(function (o) { o.onclick = function () { var e = o.getAttribute('data-e'); st.estado = st.estado === e ? '' : e; marcar(); }; });
+      h.querySelectorAll('#sgTipo .seg-op').forEach(function (o) { o.onclick = function () { h.querySelectorAll('#sgTipo .seg-op').forEach(function (k) { k.classList.toggle('sel', k === o); }); }; });
+      h.querySelectorAll('.seg-rapidas [data-d]').forEach(function (b) { b.onclick = function () { var d = b.getAttribute('data-d'); q('#sgFecha').value = d === '' ? '' : segHoy(Number(d)); }; });
+      marcar();
+      q('[data-r="no"]').onclick = function () { cerrarHoja(); };
+      q('[data-r="si"]').onclick = function () {
+        var bt = this, cambios = { quien: segYo() };
+        if (st.prioridad !== (x.prioridadManual ? x.prioridad : '')) cambios.prioridad = st.prioridad;
+        if (st.estado !== (x.estado || '')) cambios.estado = st.estado;
+        if (st.estado === 'cita' && x.estado !== 'cita') {
+          cambios.citaFecha = q('#sgCitaF').value; cambios.citaHora = q('#sgCitaH').value;
+          var tsel = h.querySelector('#sgTipo .seg-op.sel'); cambios.citaTipo = tsel ? tsel.getAttribute('data-t') : 'Presencial';
+          if (!cambios.citaFecha || !cambios.citaHora) return toast('Pon el día y la hora de la cita', 'error');
+        }
+        if (st.estado === 'descartado') {
+          cambios.motivoDescarte = q('#sgMotivo').value.trim();
+          if (!cambios.motivoDescarte) return toast('Escribe por qué se descarta', 'error');
+        } else {
+          var paso = q('#sgPaso').value.trim(), f = q('#sgFecha').value;
+          if (paso !== (x.proximoPaso || '')) cambios.proximoPaso = paso;
+          if (f !== (x.fechaProxima || '')) cambios.fechaProxima = f;
+        }
+        var ck = q('#sgAtiendo'); if (ck && ck.checked) cambios.atiendo = segYo();
+        if (Object.keys(cambios).length === 1) return cerrarHoja();
+        var seguir = function () {
+          bt.disabled = true; bt.textContent = 'Guardando…';
+          api('seguimientoGuardar', x.id || x.telefono, cambios).then(function (nx) {
+            cerrarHoja();
+            ['prioridad', 'prioridadManual', 'estado', 'proximoPaso', 'fechaProxima', 'motivoDescarte', 'quien', 'cuando', 'citaCuando', 'etapa', 'pausa'].forEach(function (k) { if (nx && nx[k] !== undefined) x[k] = nx[k]; });
+            if (nx && !nx.prioridadManual) x.prioridad = x.prioridadAuto;
+            segGuardarCache();
+            if (nx && nx.etapa && x.telefono) aplicarEtapa(x.telefono, nx.etapa);
+            if (x.telefono && (cambios.atiendo || cambios.estado === 'descartado')) ponerPausaLocal(x.telefono, nx && nx.pausa || cambios.atiendo || segYo());
+            if (E.pintarSeg) E.pintarSeg();
+            toast('Guardado ✓' + (nx && nx.avisos && nx.avisos.length ? ' · ' + nx.avisos.join(' · ') : ''));
+          }).catch(function (e) { bt.disabled = false; bt.textContent = 'Guardar'; toast('No se guardó: ' + e.message, 'error'); });
+        };
+        if (cambios.estado === 'descartado') confirmar('¿Descartar a ' + nombreDe(x) + '?', 'Pasa a BAJA y Marco deja de escribirle.', 'Descartar', true).then(function (si) { if (si) seguir(); });
+        else seguir();
+      };
+    });
+  }
+  // Se carga solo al abrir la app (para el contador de la pestaña) y cada minuto mientras estás en Seguimiento.
+  function segPuntoTab() {
+    var n = nSeg();
+    document.querySelectorAll('a[href="#seguimiento"]').forEach(function (a) {
+      var p = a.querySelector('.punto,.contador');
+      if (!n) { if (p) p.remove(); return; }
+      if (p) p.textContent = n;
+      else a.insertAdjacentHTML('beforeend', a.classList.contains('tab') ? '<span class="punto">' + n + '</span>' : ' <span class="contador mini">' + n + '</span>');
+    });
+  }
+  setTimeout(function () { if (E.sesion) cargarSeguimiento().then(segPuntoTab).catch(function () {}); }, 3500);
+  setInterval(function () { if (E.sesion && !document.hidden && seccion() === 'seguimiento') cargarSeguimiento().then(function () { if (E.pintarSeg) E.pintarSeg(); }).catch(function () {}); }, 60000);
 
   // ---------- Equipo: chat interno de Diego y Humberto con Marco
   function miNombreEq() { var y = yo(); return y ? (y.corto || y.nombre) : (DEMO ? 'Yo' : ''); }
