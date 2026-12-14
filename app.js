@@ -2124,9 +2124,9 @@
       }
       function previa(i) {
         var c = a.contactos[i]; if (!c) return lista();
-        pintarHoja('<button type="button" class="boton-sec" id="volverLista" style="height:36px;padding:0 14px;margin-bottom:8px">‹ Lista</button>' +
+        pintarHoja('<button type="button" class="boton-sec" id="volverLista" style="height:36px;padding:0 14px;margin-bottom:8px;width:auto;display:inline-flex;align-items:center">‹ Lista</button>' +
           '<h2 class="hoja-titulo" style="margin-top:0">Así le llega a ' + esc(c.nombre) + '</h2>' +
-          '<p class="hoja-texto">' + esc([c.especialidad, c.ciudad].filter(Boolean).join(' · ')) + ' · ' + (i + 1) + ' de ' + a.contactos.length + '</p>' +
+          '<p class="hoja-texto">' + esc([c.especialidad, c.ciudad, (i + 1) + ' de ' + a.contactos.length].filter(Boolean).join(' · ')) + '</p>' +
           '<section class="previa" style="margin:0 0 12px">' + burbuja(c.texto, a.imagen, a.botones, conImg) + '</section>' +
           '<div class="hoja-botones">' + (i > 0 ? '<button class="boton-sec" id="ant">‹ Anterior</button>' : '<button class="boton-sec" id="volver2">‹ Lista</button>') + (i < a.contactos.length - 1 ? '<button class="boton" id="sig">Siguiente ›</button>' : '<button class="boton" id="volver3">Volver a la lista</button>') + '</div>');
         var h = hojaAbierta(); if (!h) return;
