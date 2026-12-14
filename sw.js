@@ -1,5 +1,5 @@
 /* Space Chat — service worker: siempre intenta la versión más nueva; si no hay internet (o tarda mucho), abre con lo guardado. También muestra notificaciones. */
-var CACHE = 'space-chat-v43';  // 14 dic: vista Seguimiento
+var CACHE = 'space-chat-v44';  // 14 dic: armar lote en Campañas
 var ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
