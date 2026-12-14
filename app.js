@@ -189,7 +189,7 @@
     var cuerpo = { fn: fn, args: args };
     if (E.sesion && E.sesion.sesion) cuerpo.sesion = E.sesion.sesion;
     // Tiempo límite: si el cerebro no contesta, se avisa en vez de quedarse cargando para siempre.
-    var limite = fn === 'mandarLote' ? 330000 : /^(enviarArchivo|equipoEnviarArchivo|reenviarArchivo|equipoEnviarArchivo|archivo|importarContactos|guardarCaptura)$/.test(fn) ? 120000 : 45000;
+    var limite = /^mandarLote/.test(fn) ? 330000 : /^(enviarArchivo|equipoEnviarArchivo|reenviarArchivo|equipoEnviarArchivo|archivo|importarContactos|guardarCaptura)$/.test(fn) ? 120000 : 45000;
     var ctl = window.AbortController ? new AbortController() : null, reloj = ctl ? setTimeout(function () { ctl.abort(); }, limite) : null;
     return fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(cuerpo), signal: ctl ? ctl.signal : undefined })
       .then(function (r) { clearTimeout(reloj); return r.json(); }, function (e) { clearTimeout(reloj); throw new Error(e && e.name === 'AbortError' ? 'Tardó demasiado en contestar: revisa si sí se hizo antes de reintentar.' : 'Sin conexión. Revisa tu internet.'); })
@@ -275,7 +275,8 @@
       plantillasAprobadas: function () {
         return [
           { nombre: 'primer_contacto_medica_country', idioma: 'es_MX', encabezado: 'IMAGE', cuerpo: 'Dr(a). {{1}}:\n\nEspero que se encuentre bien. Le escribo en nombre de Alto Espacio, colaborador de MÉDICA COUNTRY, un nuevo desarrollo médico en la colonia Country Club de Guadalajara…', botones: ['Sí, quiero información', 'No me interesa'], variables: ['1'], resultados: { enviados: 67, interesados: 4, baja: 1 } },
-          { nombre: 'mensualidades_country', idioma: 'es_MX', encabezado: 'IMAGE', cuerpo: 'Hola {{1}}, acceda a su propio consultorio en Country Club con *mensualidades sin intereses desde $5,750 al mes.*\n\nAparte su lugar con *$50,000 reembolsables*. *MÉDICA COUNTRY*, desarrollo 100% médico.\n\n¿Gusta que le agendemos una cita con uno de nuestros asesores?', botones: ['Sí, agendar cita', 'No me interesa'], variables: ['1'], resultados: null }
+          { nombre: 'mensualidades_country', idioma: 'es_MX', encabezado: 'IMAGE', cuerpo: 'Hola {{1}}, acceda a su propio consultorio en Country Club con *mensualidades sin intereses desde $5,750 al mes.*\n\nAparte su lugar con *$50,000 reembolsables*. *MÉDICA COUNTRY*, desarrollo 100% médico.\n\n¿Gusta que le agendemos una cita con uno de nuestros asesores?', botones: ['Sí, agendar cita', 'No me interesa'], variables: ['1'], resultados: null },
+          { nombre: 'seguimiento_preventa_country', idioma: 'es_MX', encabezado: 'IMAGE', cuerpo: 'Hola {{1}}, le escribimos de nuevo de *MÉDICA COUNTRY*. ¿Le gustaría agendar una visita para conocer los consultorios?', botones: ['Sí, agendar cita', 'Ya no me interesa'], variables: ['1'], resultados: null }
         ];
       },
       vistaPreviaLote: function (cuantos, opc) {
@@ -287,6 +288,15 @@
         return { plantilla: opc.plantilla, cuantos: lista.length, disponibles: base.length, lista: { total: 100, nota: '100 médicos únicos · 72 especialidades' }, enviadosHoy: 0, tope: 250, costoAprox: Math.round(lista.length * 0.7298 * 1.16), excluidosBaja: 1, ejemplo: ej || null, textoEjemplo: txt, semaforo: 'Verde' };
       },
       mandarLote: function () { throw new Error('Modo demo: no manda mensajes'); },
+      armarLote: function (cuantos, opc) {
+        var pl = Demo.plantillasAprobadas().filter(function (t) { return t.nombre === opc.plantilla; })[0] || {};
+        var seg = /seguimiento/i.test(pl.nombre || '');
+        var base = cs.filter(function (c) { return seg ? (c.etapa === 'Contactado' || c.etapa === 'Interesado') : c.etapa === 'Nuevo'; });
+        var el = base.slice(0, cuantos);
+        return { modo: seg ? 'seguimiento' : 'primer', plantilla: pl.nombre, idioma: pl.idioma, nota: el.length + ' médicos (demo)', disponibles: base.length, imagen: '', encabezado: pl.encabezado, botones: pl.botones,
+          contactos: el.map(function (c) { return { id: c.telefono, telefono: c.telefono, nombre: (c.titulo + ' ' + c.nombre + ' ' + c.apellido).trim(), especialidad: c.especialidad, ciudad: c.ciudad, etapa: c.etapa, texto: pl.cuerpo.replace('{{1}}', /Dr\(a\)/.test(pl.cuerpo) ? c.apellido : c.titulo + ' ' + c.apellido) }; }) };
+      },
+      mandarLoteSeguimiento: function () { throw new Error('Modo demo: no manda mensajes'); },
       mandarmePrueba: function () { return { tel: '…4236' }; },
       verListaLote: function () { var n = cs.filter(function (c) { return c.etapa === 'Nuevo'; }).slice(0, 100); return { total: n.length, nota: 'Lote 3', contactos: n.map(function (c, i) { return { telefono: c.telefono, nombre: (c.titulo + ' ' + c.nombre + ' ' + c.apellido).trim(), especialidad: c.especialidad, ciudad: c.ciudad, listo: i !== 3, motivo: i === 3 ? 'Ya contactado' : '' }; }) }; },
       quitarDeListaLote: function () { return 99; },
@@ -2004,6 +2014,7 @@
   }
 
   // ================================================================== CAMPAÑAS
+  (function () { var st = document.createElement('style'); st.textContent = '.lote-caras{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0}.lote-cara{width:30px;height:30px;border-radius:50%;background:#E3EEE8;color:#0B6B4F;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}.lote-cara.mas{background:#F3F6F4;color:#5C6B64;font-size:11px}.lote-fila:active{background:#F3F6F4}.seg-pl{font-size:11px;font-weight:700;color:#9A5414;background:#FDEBD9;border-radius:6px;padding:1px 6px;margin-left:6px}'; document.head.appendChild(st); })();
   function vistaCampanas() {
     E.telSel = ''; E.vista = 'campanas';
     if (!E.fuente) E.fuente = 'lista';
@@ -2017,7 +2028,7 @@
     function ejemploTexto(pl) { return pl.cuerpo.replace(/\{\{\s*[\w]+\s*\}\}/, /Dr\(a\)\.?\s*\{\{/.test(pl.cuerpo) ? 'Gutiérrez' : 'Dr. Gutiérrez'); }
     function opciones() {
       var partes = (E.plantillaSel || '').split('|');
-      return { plantilla: partes[0] || '', idioma: partes[1] || '', fuente: E.fuente };
+      return { plantilla: partes[0] || '', idioma: partes[1] || '', fuente: 'lista' };
     }
     function plantillaActual() {
       var o = opciones();
@@ -2035,7 +2046,6 @@
       if (!E.plantillas || !E.plantillas.length) return;
       api('vistaPreviaLote', E.lote, opciones()).then(function (p) {
         E.previa = p;
-        if (p.disponibles != null && E.lote > p.disponibles && p.disponibles > 0) { E.lote = p.disponibles; return cargar(); }
         dibujar();
       }).catch(function (e) { toast(e.message, 'error'); });
     }
@@ -2049,7 +2059,7 @@
       var corto = ejemploTexto(t); if (corto.length > 170) corto = corto.slice(0, 170).replace(/\s+\S*$/, '').replace(/[.,;:*]+$/, '') + '…';
       if ((corto.match(/\*/g) || []).length % 2) corto = corto.replace(/\*(?=[^*]*$)/, ''); // que no quede un asterisco suelto
       return '<button type="button" class="tarjeta" data-plantilla="' + esc(v) + '" style="text-align:left;cursor:pointer;border:2px solid ' + (sel ? 'var(--verde)' : 'transparent') + '">' +
-        '<div class="fila-dato"><b>' + (sel ? '● ' : '○ ') + esc(bonito(t.nombre)) + '</b>' + (t.encabezado === 'IMAGE' ? '<span class="nota">con imagen</span>' : '') + '</div>' +
+        '<div class="fila-dato"><b>' + (sel ? '● ' : '○ ') + esc(bonito(t.nombre)) + (/seguimiento/i.test(t.nombre) ? '<span class="seg-pl">Seguimiento</span>' : '') + '</b>' + (t.encabezado === 'IMAGE' ? '<span class="nota">con imagen</span>' : '') + '</div>' +
         '<div class="globo salida" style="max-width:100%;align-self:stretch;margin:0"><span style="white-space:pre-wrap;font-size:14px">' + formato(corto) + '</span></div>' +
         (t.botones.length ? '<span class="nota">Botones: ' + t.botones.map(esc).join(' · ') + '</span>' : '') +
         resultadosTexto(t.resultados) + '</button>';
@@ -2058,6 +2068,75 @@
       var sel = E.fuente === id;
       return '<button type="button" class="tarjeta" data-fuente="' + id + '" style="text-align:left;cursor:pointer;border:2px solid ' + (sel ? 'var(--verde)' : 'transparent') + '">' +
         '<b>' + (sel ? '● ' : '○ ') + titulo + '</b><span class="nota">' + sub + '</span>' + (extra || '') + '</button>';
+    }
+    function claveArmado() { return (E.plantillaSel || '') + '|' + E.lote; }
+    function burbuja(texto, imagen, botones, conImagen) {
+      return '<div class="globo salida" style="max-width:92%">' +
+        (conImagen ? (imagen ? '<img src="' + esc(imagen) + '" alt="Imagen del mensaje" style="display:block;width:100%;border-radius:8px;margin-bottom:6px">' : '<div class="img-previa"><span>MÉDICA COUNTRY</span><small>Imagen de la torre</small></div>') : '') +
+        '<span style="white-space:pre-wrap">' + formato(texto || '') + '</span></div>' +
+        (botones && botones.length ? '<div style="display:flex;flex-direction:column;gap:4px;max-width:92%;align-self:flex-end;width:100%">' + botones.map(function (b) { return '<div class="globo salida" style="max-width:100%;margin:0;text-align:center;color:#1E88E5;font-weight:500">' + esc(b) + '</div>'; }).join('') + '</div>' : '');
+    }
+    function tarjetaArmado(a) {
+      var caras = a.contactos.slice(0, 7).map(function (c) { return '<span class="lote-cara" title="' + esc(c.nombre) + '">' + esc(iniciales({ nombre: String(c.nombre || '').replace(/^(dra?\.?|dr\(a\)\.?)\s+/i, '') })) + '</span>'; }).join('') + (a.contactos.length > 7 ? '<span class="lote-cara mas">+' + (a.contactos.length - 7) + '</span>' : '');
+      return '<section class="tarjeta" style="border:2px solid var(--verde)"><b>✅ Lote listo: ' + a.contactos.length + ' médicos</b>' +
+        '<span class="nota">' + esc(a.nota || '') + ' · quedan ' + a.disponibles + ' disponibles en total</span>' +
+        '<div class="lote-caras">' + caras + '</div>' +
+        '<button class="boton-sec" id="verArmado" style="width:100%;height:44px">👀 Ver a quién se manda y cómo le llega</button></section>';
+    }
+    function avisoSinContactos(a) {
+      return '<section class="tarjeta" style="background:#FDE8E6"><b>😕 Oye, ya no hay contactos en la base de datos para mandar mensaje</b><span class="nota">' +
+        (a.modo === 'seguimiento' ? 'Todos los que ya recibieron mensaje ya tienen esta plantilla, están en pausa o les escribimos hace menos de 3 días.' : 'Ya se les escribió a todos los doctores nuevos de la hoja. Hay que agregar más contactos.') + '</span></section>';
+    }
+    function armar() {
+      var o = opciones(); if (!plantillaActual()) return;
+      E.armando = true; dibujar();
+      var clave = claveArmado();
+      api('armarLote', E.lote, { plantilla: o.plantilla, idioma: o.idioma }).then(function (r) {
+        E.armando = false; r.clave = clave; E.armado = r;
+        if (!r.contactos.length) toast('Oye, ya no hay contactos en la base de datos para mandar mensaje', 'error');
+        else toast('Lote listo: ' + r.contactos.length + ' médicos');
+        E.previa = null; dibujar(); cargar();
+      }).catch(function (e) { E.armando = false; dibujar(); toast(e.message, 'error'); });
+    }
+    function hojaAbierta() { return $('hoja') && $('hoja').querySelector('.hoja'); }
+    function pintarHoja(html) { var h = hojaAbierta(); if (!h) return; h.innerHTML = '<div class="hoja-asa"></div>' + html; h.scrollTop = 0; }
+    function verArmado() {
+      var a = E.armado; if (!a) return;
+      var pl = plantillaActual(), conImg = !!(pl && pl.encabezado === 'IMAGE');
+      function lista() {
+        var filas = a.contactos.map(function (c, i) {
+          return '<div class="fila-dato lote-fila" data-ver="' + i + '" style="padding:9px 0;border-bottom:1px solid #EEF2F0;cursor:pointer">' +
+            '<div style="display:flex;flex-direction:column;min-width:0"><b style="font-size:14px">' + esc(c.nombre) + '</b><span class="nota">' + esc([c.especialidad, c.ciudad, a.modo === 'seguimiento' ? c.etapa : ''].filter(Boolean).join(' · ')) + '</span></div>' +
+            '<div style="display:flex;gap:8px;align-items:center;flex:none"><span class="nota" style="color:var(--verde);font-weight:600;margin:0">Ver ›</span><button class="redondo" data-quitar="' + i + '" aria-label="Quitar de la lista">✕</button></div></div>';
+        }).join('');
+        pintarHoja('<h2 class="hoja-titulo">' + a.contactos.length + ' médicos en este lote</h2><p class="hoja-texto">Toca a un doctor para ver cómo le llega el mensaje. ✕ lo quita del lote (no se borra de tus contactos).</p><div>' + (filas || '<p class="vacio">Ya no queda nadie en el lote.</p>') + '</div><button class="boton" id="cerrarArmado" style="margin-top:12px">Listo</button>');
+        var h = hojaAbierta(); if (!h) return;
+        h.querySelector('#cerrarArmado').onclick = function () { cerrarHoja(); E.previa = null; dibujar(); cargar(); };
+        h.querySelectorAll('[data-ver]').forEach(function (f) { f.onclick = function (ev) { if (ev.target.closest('[data-quitar]')) return; previa(Number(f.getAttribute('data-ver'))); }; });
+        h.querySelectorAll('[data-quitar]').forEach(function (b) {
+          b.onclick = function (ev) {
+            ev.stopPropagation();
+            var c = a.contactos.splice(Number(b.getAttribute('data-quitar')), 1)[0];
+            if (c && a.modo !== 'seguimiento') api('quitarDeListaLote', c.telefono).catch(function (e) { toast(e.message, 'error'); });
+            lista();
+          };
+        });
+      }
+      function previa(i) {
+        var c = a.contactos[i]; if (!c) return lista();
+        pintarHoja('<button type="button" class="boton-sec" id="volverLista" style="height:36px;padding:0 14px;margin-bottom:8px">‹ Lista</button>' +
+          '<h2 class="hoja-titulo" style="margin-top:0">Así le llega a ' + esc(c.nombre) + '</h2>' +
+          '<p class="hoja-texto">' + esc([c.especialidad, c.ciudad].filter(Boolean).join(' · ')) + ' · ' + (i + 1) + ' de ' + a.contactos.length + '</p>' +
+          '<section class="previa" style="margin:0 0 12px">' + burbuja(c.texto, a.imagen, a.botones, conImg) + '</section>' +
+          '<div class="hoja-botones">' + (i > 0 ? '<button class="boton-sec" id="ant">‹ Anterior</button>' : '<button class="boton-sec" id="volver2">‹ Lista</button>') + (i < a.contactos.length - 1 ? '<button class="boton" id="sig">Siguiente ›</button>' : '<button class="boton" id="volver3">Volver a la lista</button>') + '</div>');
+        var h = hojaAbierta(); if (!h) return;
+        h.querySelector('#volverLista').onclick = lista;
+        ['#volver2', '#volver3'].forEach(function (k) { var x = h.querySelector(k); if (x) x.onclick = lista; });
+        var x = h.querySelector('#ant'); if (x) x.onclick = function () { previa(i - 1); };
+        x = h.querySelector('#sig'); if (x) x.onclick = function () { previa(i + 1); };
+      }
+      abrirHoja('<p class="hoja-texto">Cargando…</p>', function () {});
+      lista();
     }
     function dibujar() {
       if (seccion() !== 'campanas') return;
@@ -2074,23 +2153,26 @@
         (!E.plantillas ? '<section class="tarjeta"><span class="nota">Buscando tus plantillas aprobadas en Meta…</span></section>'
           : !E.plantillas.length ? '<section class="tarjeta"><b>No hay plantillas aprobadas</b><span class="nota">Cuando Meta apruebe una, aparece aquí sola.</span></section>'
           : E.plantillas.map(tarjetaPlantilla).join(''));
-      var paso2 = '<h2 style="font-size:17px;margin:10px 2px 0">2 · ¿A quién?</h2>' +
-        (lista && lista.total ? opcionFuente('lista', 'Lista recomendada', esc(lista.nota || (lista.total + ' médicos revisados')) + ' · sin repetidos', E.fuente === 'lista' ? '<span class="nota" style="color:var(--verde);font-weight:600;text-decoration:underline" data-verlista="1">Ver y editar la lista →</span>' : '') : '') +
-        opcionFuente('nuevos', 'Siguientes de la hoja', 'Los primeros contactos "Nuevo" en el orden de la hoja') +
-        '<section class="tarjeta"><div class="fila-dato"><span>¿A cuántos?</span><div class="contador-lote"><button class="redondo" data-lote="-1" aria-label="Menos">−</button><b class="num-lote">' + E.lote + '</b><button class="redondo" data-lote="1" aria-label="Más">+</button></div></div>' +
+      var esSegPl = !!(pl && /seguimiento/i.test(pl.nombre));
+      var a = E.armado && E.armado.clave === claveArmado() ? E.armado : null;
+      var paso2 = '<h2 style="font-size:17px;margin:10px 2px 0">2 · ¿A cuántos?</h2>' +
+        '<section class="tarjeta"><span class="nota">' + (esSegPl
+          ? '🔁 <b>Plantilla de seguimiento:</b> va a doctores que <b>ya</b> recibieron mensaje (Contactados e Interesados), sin BAJA, sin pausa, que no la han recibido y con 3 días o más sin mensaje nuestro.'
+          : '🆕 Solo doctores que <b>nunca</b> han recibido mensaje. Primero de Guadalajara y alrededores, mezclando especialidades.') + '</span>' +
+          '<div class="fila-dato"><span>¿A cuántos?</span><div class="contador-lote"><button class="redondo" data-lote="-1" aria-label="Menos">−</button><b class="num-lote">' + E.lote + '</b><button class="redondo" data-lote="1" aria-label="Más">+</button></div></div>' +
           '<div class="chips claros">' + [20, 50, 100].map(function (n) { return '<button type="button" class="chip' + (E.lote === n ? ' activo' : '') + '" data-cuantos="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
-          '<span class="nota">' + (p.disponibles != null ? p.disponibles + ' disponibles · ' + (p.excluidosBaja || 0) + ' con BAJA nunca reciben' : '&nbsp;') + '</span></section>';
-      var ej = p.ejemplo, quien = ej ? ((ej.titulo || '') + ' ' + (ej.nombre || '') + ' ' + (ej.apellido || '')).trim() : '';
+          '<button class="boton" id="armar"' + (pl && !E.armando ? '' : ' disabled') + ' style="margin-top:4px">' + (E.armando ? 'Armando el lote…' : a ? '🔄 Volver a armar' : '✨ Armar lote') + '</button></section>' +
+        (a ? (a.contactos.length ? tarjetaArmado(a) : avisoSinContactos(a)) : '');
+      var nMandar = !a ? 0 : esSegPl ? a.contactos.length : Math.min(p.cuantos || 0, a.contactos.length);
+      var ej = a && a.contactos[0], quien = ej ? ej.nombre : '';
       var paso3 = '<h2 style="font-size:17px;margin:10px 2px 0">3 · Revisa y manda</h2>' +
-        '<section class="previa"><span class="rotulo">Así le llega' + (quien ? ' a ' + esc(quien) : '') + '</span><div class="globo salida" style="max-width:92%">' +
-          (pl && pl.encabezado === 'IMAGE' ? '<div class="img-previa"><span>MÉDICA COUNTRY</span><small>Imagen de la torre</small></div>' : '') +
-          '<span style="white-space:pre-wrap">' + formato(p.textoEjemplo || (pl ? ejemploTexto(pl) : '')) + '</span></div>' +
-          (pl && pl.botones.length ? '<div style="display:flex;flex-direction:column;gap:4px;max-width:92%;align-self:flex-end;width:100%">' + pl.botones.map(function (b) { return '<div class="globo salida" style="max-width:100%;margin:0;text-align:center;color:#1E88E5;font-weight:500">' + esc(b) + '</div>'; }).join('') + '</div>' : '') +
+        '<section class="previa"><span class="rotulo">Así le llega' + (quien ? ' a ' + esc(quien) : '') + '</span>' +
+          burbuja(ej ? ej.texto : (p.textoEjemplo || (pl ? ejemploTexto(pl) : '')), a && a.imagen, pl ? pl.botones : [], !!(pl && pl.encabezado === 'IMAGE')) +
         '</section>' +
-        '<section class="tarjeta grid3"><div class="dato"><span>Para</span><b>' + (p.cuantos || 0) + ' médicos</b></div><div class="dato"><span>Costo aprox.</span><b>$' + (p.costoAprox || 0) + '</b></div><div class="dato"><span>Hoy</span><b>' + ((p.enviadosHoy || 0) + (p.cuantos || 0)) + ' / ' + (p.tope || 250) + '</b></div></section>';
-      var puede = !cargando && pl && p.cuantos > 0 && !bloqueo && p.semaforo !== 'Rojo';
+        '<section class="tarjeta grid3"><div class="dato"><span>Para</span><b>' + nMandar + ' médicos</b></div><div class="dato"><span>Costo aprox.</span><b>$' + Math.round(nMandar * 0.7298 * 1.16) + '</b></div><div class="dato"><span>Hoy</span><b>' + ((p.enviadosHoy || 0) + nMandar) + ' / ' + (p.tope || 250) + '</b></div></section>';
+      var puede = !cargando && pl && nMandar > 0 && !bloqueo && p.semaforo !== 'Rojo';
       var botones = '<button class="boton-sec" id="prueba"' + (pl ? '' : ' disabled') + ' style="width:100%;height:46px">📱 Mandarme una prueba</button>' +
-        '<button class="boton" id="mandar"' + (puede ? '' : ' disabled') + '>' + (cargando ? 'Revisando…' : bloqueo ? 'Disponible el ' + esc(cuando(p.bloqueadoHasta)) : !p.cuantos ? 'No hay a quién mandar' : 'Mandar a ' + p.cuantos + ' médicos') + '</button>';
+        '<button class="boton" id="mandar"' + (puede ? '' : ' disabled') + '>' + (cargando ? 'Revisando…' : bloqueo ? 'Disponible el ' + esc(cuando(p.bloqueadoHasta)) : !a ? 'Primero arma el lote ↑' : !nMandar ? 'No hay a quién mandar' : 'Mandar a ' + nMandar + ' médicos') + '</button>';
       var cuerpo = aviso + paso1 + paso2 + paso3 + botones + '<div style="height:90px"></div>';
       var mismaVista = !!app.querySelector('[data-plantilla], [data-fuente]');
       var yPrev = mismaVista ? ((app.querySelector('.contenido') || {}).scrollTop || 0) : 0;
@@ -2110,6 +2192,8 @@
       app.querySelectorAll('[data-lote]').forEach(function (b) {
         b.onclick = function () { E.lote = Math.max(1, Math.min(250, E.lote + Number(b.getAttribute('data-lote')) * (E.lote >= 50 ? 10 : 5))); app.querySelector('.num-lote').textContent = E.lote; clearTimeout(cargar._t); cargar._t = setTimeout(cargar, 350); };
       });
+      var bArmar = $('armar'); if (bArmar) bArmar.onclick = armar;
+      var bVer = $('verArmado'); if (bVer) bVer.onclick = verArmado;
       $('prueba').onclick = function () {
         var o = opciones(), btn = $('prueba'); btn.disabled = true; btn.textContent = 'Mandando prueba…';
         api('mandarmePrueba', o.plantilla, o.idioma).then(function (r) { toast('Prueba enviada a tu WhatsApp (' + r.tel + ')'); })
@@ -2118,17 +2202,18 @@
       };
       $('mandar').onclick = function () {
         var o = opciones();
-        confirmar('¿Mandar a ' + p.cuantos + ' médicos?',
-          'Mensaje: ' + bonito(o.plantilla) + '\nA quién: ' + (o.fuente === 'lista' ? 'lista recomendada' : 'siguientes de la hoja') + '\nCosto aproximado: $' + p.costoAprox + '\n\nNo se puede deshacer. El siguiente lote se habilita en 48 h.', 'Sí, mandar').then(function (si) {
+        confirmar('¿Mandar a ' + nMandar + ' médicos?',
+          'Mensaje: ' + bonito(o.plantilla) + '\nA quién: ' + (esSegPl ? 'doctores que ya recibieron mensaje (seguimiento)' : 'doctores nuevos (nunca han recibido mensaje)') + '\nCosto aproximado: $' + Math.round(nMandar * 0.7298 * 1.16) + '\n\nNo se puede deshacer. El siguiente lote se habilita en 48 h.', 'Sí, mandar').then(function (si) {
           if (!si) return;
-          var btn = $('mandar'); btn.disabled = true; btn.textContent = 'Mandando… no cierres la app (≈' + Math.max(1, Math.round(p.cuantos * 0.7 / 60)) + ' min)';
-          api('mandarLote', E.lote, o).then(function (r) {
+          var btn = $('mandar'); btn.disabled = true; btn.textContent = 'Mandando… no cierres la app (≈' + Math.max(1, Math.round(nMandar * 0.7 / 60)) + ' min)';
+          (esSegPl ? api('mandarLoteSeguimiento', { plantilla: o.plantilla, idioma: o.idioma, tels: a.contactos.map(function (c) { return c.telefono; }) }) : api('mandarLote', nMandar, o)).then(function (r) {
+            E.armado = null;
             toast('✅ Lote ' + r.lote + ': ' + r.enviados + ' enviados' + (r.fallidos ? ' · ' + r.fallidos + ' no se pudieron' : ''));
             E.previa = null; E.plantillas = null; ir('semaforo');
           }).catch(function (e) {
             // Si se cortó la conexión o tardó demasiado, el lote pudo haber salido: se manda a revisar el Semáforo.
             if (/Sin conexión|Tardó demasiado/.test(e.message)) { toast('Se perdió la conexión mientras se mandaba. El lote pudo haber salido: revisa el Semáforo antes de intentar otra vez.', 'error'); E.previa = null; E.plantillas = null; ir('semaforo'); return; }
-            toast(e.message, 'error'); btn.disabled = false; btn.textContent = 'Mandar a ' + p.cuantos + ' médicos';
+            toast(e.message, 'error'); btn.disabled = false; btn.textContent = 'Mandar a ' + nMandar + ' médicos';
           });
         });
       };
