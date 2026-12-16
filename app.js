@@ -663,12 +663,14 @@
   }
 
   // ================================================================== CHATS
+  // 16 dic: doctores que llegaron por la campaña de correo (el cerebro les pone "Origen: correo" en las notas).
+  function esCorreo(c) { return /Origen: correo/i.test(String((c && c.notas) || '')); }
   function filaChatBase(c, sel) {
     var nueva = Number(c.sinLeer) > 0;
     return '<a class="fila' + (sel ? ' sel' : '') + (nueva ? ' nueva' : '') + '" href="#chat/' + esc(c.telefono) + '" data-tel="' + esc(c.telefono) + '">' + avatar(c) +
       '<div class="fila-info"><div class="fila-arriba"><span class="nombre">' + esc(nombreDe(c)) + tempIcono(c) + '</span><span class="hora">' + esc(horaCorta(c.ultimaHora)) + '</span></div>' +
       '<div class="fila-abajo"><span class="ultimo">' + esc(c.ultimoMsg) + '</span>' + (nueva ? '<span class="contador">' + Number(c.sinLeer) + '</span>' : '') + '</div>' +
-      '<span class="etapa t-' + esc(c.etapa) + '">' + esc(c.etapa) + (c.especialidad ? ' · ' + esc(c.especialidad) : '') + (enMarco() && asesorDe(c) ? ' · 👤 ' + esc(NOMBRE_ASESOR[asesorDe(c)] || '') : '') + '</span>' +
+      '<span class="etapa t-' + esc(c.etapa) + '">' + (esCorreo(c) ? '📧 Correo · ' : '') + esc(c.etapa) + (c.especialidad ? ' · ' + esc(c.especialidad) : '') + (enMarco() && asesorDe(c) ? ' · 👤 ' + esc(NOMBRE_ASESOR[asesorDe(c)] || '') : '') + '</span>' +
       (E.marco.propuestas[c.telefono] ? '<span class="marco-pill">Marco sugiere</span>' : '') + '</div></a>';
   }
   function chatsFiltrados() {
@@ -678,6 +680,7 @@
       if (mio && asesorDe(c) !== mio) return false;
       if (E.filtroChat === 'Sin leer' && !(Number(c.sinLeer) > 0)) return false;
       if (E.filtroChat === 'Interesados' && c.etapa !== 'Interesado') return false;
+      if (E.filtroChat === '📧 Correo' && !esCorreo(c)) return false;
       if (q && sinAcentos(nombreDe(c) + ' ' + c.especialidad + ' ' + c.telefono).indexOf(q) === -1) return false;
       return true;
     });
@@ -717,7 +720,7 @@
   function chipsChat(oscuro) {
     var mio = enMarco() ? null : yo().id;
     var sinLeer = E.chats.filter(function (c) { return Number(c.sinLeer) > 0 && (!mio || asesorDe(c) === mio); }).length;
-    return '<div class="chips' + (oscuro ? '' : ' claros') + '" id="chipsChat">' + ['Todos', 'Sin leer', 'Interesados'].map(function (f) {
+    return '<div class="chips' + (oscuro ? '' : ' claros') + '" id="chipsChat">' + ['Todos', 'Sin leer', 'Interesados', '📧 Correo'].map(function (f) {
       return '<button class="chip' + (E.filtroChat === f ? ' activo' : '') + '" data-filtro="' + f + '">' + f + (f === 'Sin leer' && sinLeer ? ' · ' + sinLeer : '') + '</button>';
     }).join('') + '</div>';
   }
