@@ -2076,7 +2076,7 @@
       var corto = ejemploTexto(t); if (corto.length > 170) corto = corto.slice(0, 170).replace(/\s+\S*$/, '').replace(/[.,;:*]+$/, '') + '…';
       if ((corto.match(/\*/g) || []).length % 2) corto = corto.replace(/\*(?=[^*]*$)/, ''); // que no quede un asterisco suelto
       return '<button type="button" class="tarjeta" data-plantilla="' + esc(v) + '" style="text-align:left;cursor:pointer;border:2px solid ' + (sel ? 'var(--verde)' : 'transparent') + '">' +
-        '<div class="fila-dato"><b>' + (sel ? '● ' : '○ ') + esc(bonito(t.nombre)) + (/seguimiento/i.test(t.nombre) ? '<span class="seg-pl">Seguimiento</span>' : '') + '</b>' + (t.encabezado === 'IMAGE' ? '<span class="nota">con imagen</span>' : '') + '</div>' +
+        '<div class="fila-dato"><b>' + (sel ? '● ' : '○ ') + esc(bonito(t.nombre)) + (/seguimiento|fase_cero/i.test(t.nombre) ? '<span class="seg-pl">Seguimiento</span>' : '') + '</b>' + (t.encabezado === 'IMAGE' ? '<span class="nota">con imagen</span>' : '') + '</div>' +
         '<div class="globo salida" style="max-width:100%;align-self:stretch;margin:0"><span style="white-space:pre-wrap;font-size:14px">' + formato(corto) + '</span></div>' +
         (t.botones.length ? '<span class="nota">Botones: ' + t.botones.map(esc).join(' · ') + '</span>' : '') +
         resultadosTexto(t.resultados) + '</button>';
@@ -2170,7 +2170,7 @@
         (!E.plantillas ? '<section class="tarjeta"><span class="nota">Buscando tus plantillas aprobadas en Meta…</span></section>'
           : !E.plantillas.length ? '<section class="tarjeta"><b>No hay plantillas aprobadas</b><span class="nota">Cuando Meta apruebe una, aparece aquí sola.</span></section>'
           : E.plantillas.map(tarjetaPlantilla).join(''));
-      var esSegPl = !!(pl && /seguimiento/i.test(pl.nombre));
+      var esSegPl = !!(pl && /seguimiento|fase_cero/i.test(pl.nombre));
       var a = E.armado && E.armado.clave === claveArmado() ? E.armado : null;
       var paso2 = '<h2 style="font-size:17px;margin:10px 2px 0">2 · ¿A cuántos?</h2>' +
         '<section class="tarjeta"><span class="nota">' + (esSegPl
