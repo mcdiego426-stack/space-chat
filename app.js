@@ -372,6 +372,28 @@
         it.llamada = { estado: s.llamadaEstado, intentos: s.llamadaIntentos, ultimo: r, volver: s.llamadaVolver };
         return it;
       },
+      citasDoctor: function (id) {
+        var c = buscar(id); if (!c) return [];
+        var s = ((window._segDemo = window._segDemo || {})[c.telefono]) || {};
+        var m = /^(\d{4}-\d{2}-\d{2}) (\d{1,2}):(\d{2})(?: · (.+))?$/.exec(s.citaCuando || '');
+        if (m) return [{ eventoId: 'ev-' + c.telefono, fecha: m[1], hora: ('0' + m[2]).slice(-2) + ':' + m[3], tipo: m[4] || 'Presencial' }];
+        return c.etapa === 'Cita' ? [{ eventoId: 'ev-' + c.telefono, fecha: new Date(ahora + 2 * 864e5).toISOString().slice(0, 10), hora: '17:00', tipo: 'Presencial' }] : [];
+      },
+      citaCambiar: function (id, d) {
+        var c = buscar(id); if (!c) throw new Error('No encontré a ese doctor.');
+        if (!d.fecha || !d.hora) throw new Error('Falta el día o la hora');
+        var s = ((window._segDemo = window._segDemo || {})[c.telefono] = (window._segDemo[c.telefono] || {}));
+        s.estado = 'cita'; s.citaCuando = d.fecha + ' ' + d.hora + ' · ' + (d.tipo || 'Presencial');
+        var r = Demo.seguimientoLista().items.filter(function (x) { return x.telefono === c.telefono; })[0] || {};
+        r.avisos = ['cita movida en el calendario']; return r;
+      },
+      citaCancelar: function (id) {
+        var c = buscar(id); if (!c) throw new Error('No encontré a ese doctor.');
+        var s = ((window._segDemo = window._segDemo || {})[c.telefono] = (window._segDemo[c.telefono] || {}));
+        s.estado = 'contacto'; s.citaCuando = ''; s.proximoPaso = 'Reagendar cita'; c.etapa = 'Interesado';
+        var r = Demo.seguimientoLista().items.filter(function (x) { return x.telefono === c.telefono; })[0] || {};
+        r.avisos = ['cita borrada del calendario', 'etapa Interesado']; return r;
+      },
       seguimientoVisto: function (q) { window._segVistos = window._segVistos || {}; window._segVistos[q] = Date.now(); return { quien: q, visto: Date.now() }; },
       seguimientoGuardar: function (id, ch) {
         var c = buscar(id); if (!c) throw new Error('No encontré a ese doctor.');
@@ -522,7 +544,16 @@
       '.tab:active,.icono-btn:active,.extra-btn:active,.enviar:active,.chip:active,.adjuntar-op:active{transform:scale(.92)}' +
       '.boton:active,.boton-sec:active{transform:scale(.97)}' +
       '.fila{-webkit-tap-highlight-color:transparent}.fila:active{background:rgba(0,0,0,.06)}' +
-      '@media (prefers-reduced-motion: reduce){.sc-lado,.sc-detras,.sc-sale{animation:none}}';
+      '@media (prefers-reduced-motion: reduce){.sc-lado,.sc-detras,.sc-sale{animation:none}}' +
+      // 21 dic: botón "trabajando": no se pone clarito; se queda de su color con una ruedita girando (y, al mandar lote, una barrita que avanza).
+      '@keyframes scGira{to{transform:rotate(360deg)}}@keyframes scBarra{from{width:3%}to{width:95%}}@keyframes scBrillo{from{transform:translateX(-100%)}to{transform:translateX(100%)}}' +
+      '.boton.btn-cargando,.boton.btn-cargando:disabled{background:var(--verde);color:#fff;opacity:1;cursor:progress;position:relative;overflow:hidden}' +
+      '.boton-sec.btn-cargando,.boton-sec.btn-cargando:disabled{opacity:1;cursor:progress;position:relative;overflow:hidden}' +
+      '.btn-cargando::before{content:"";display:inline-block;flex:none;width:16px;height:16px;border:2.5px solid currentColor;border-right-color:transparent;border-radius:50%;margin-right:9px;vertical-align:-3px;animation:scGira .7s linear infinite}' +
+      '.btn-cargando::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent);animation:scBrillo 1.4s ease-in-out infinite;pointer-events:none}' +
+      '.btn-barra{position:absolute;left:0;bottom:0;height:4px;background:rgba(255,255,255,.75);border-radius:0 2px 2px 0;animation-name:scBarra;animation-timing-function:cubic-bezier(.3,.6,.4,1);animation-fill-mode:both}' +
+      '@media (prefers-reduced-motion: reduce){.btn-cargando::before{animation-duration:2s}.btn-cargando::after{animation:none}}' +
+      '.seg-cita-actual{background:#EAF5EF;border-radius:10px;padding:9px 11px;font-size:14px;color:#1F2A25;margin:2px 0 10px}.seg-cita-actual b{color:#0B6B4F}';
     document.head.appendChild(st);
   })();
   var rutaPintada = null, scrollGuardado = {};
@@ -679,7 +710,7 @@
     return E.chats.filter(function (c) {
       if (mio && asesorDe(c) !== mio) return false;
       if (E.filtroChat === 'Sin leer' && !(Number(c.sinLeer) > 0)) return false;
-      if (E.filtroChat === 'Interesados' && c.etapa !== 'Interesado') return false;
+      if (E.filtroChat === 'Interesados' && ['Interesado', 'Llamada pendiente', 'Cita'].indexOf(c.etapa) < 0) return false; // 21 dic: también los que piden llamada y los que tienen cita
       if (E.filtroChat === '📧 Correo' && !esCorreo(c)) return false;
       if (q && sinAcentos(nombreDe(c) + ' ' + c.especialidad + ' ' + c.telefono).indexOf(q) === -1) return false;
       return true;
@@ -2178,7 +2209,7 @@
           : '🆕 Solo doctores que <b>nunca</b> han recibido mensaje. Primero de Guadalajara y alrededores, mezclando especialidades.') + '</span>' +
           '<div class="fila-dato"><span>¿A cuántos?</span><div class="contador-lote"><button class="redondo" data-lote="-1" aria-label="Menos">−</button><b class="num-lote">' + E.lote + '</b><button class="redondo" data-lote="1" aria-label="Más">+</button></div></div>' +
           '<div class="chips claros">' + [20, 50, 100].map(function (n) { return '<button type="button" class="chip' + (E.lote === n ? ' activo' : '') + '" data-cuantos="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
-          '<button class="boton" id="armar"' + (pl && !E.armando ? '' : ' disabled') + ' style="margin-top:4px">' + (E.armando ? 'Armando el lote…' : a ? '🔄 Volver a armar' : '✨ Armar lote') + '</button></section>' +
+          '<button class="boton' + (E.armando ? ' btn-cargando' : '') + '" id="armar"' + (pl && !E.armando ? '' : ' disabled') + ' style="margin-top:4px">' + (E.armando ? 'Armando el lote…' : a ? '🔄 Volver a armar' : '✨ Armar lote') + '</button></section>' +
         (a ? (a.contactos.length ? tarjetaArmado(a) : avisoSinContactos(a)) : '');
       var nMandar = !a ? 0 : esSegPl ? a.contactos.length : Math.min(p.cuantos || 0, a.contactos.length);
       var ej = a && a.contactos[0], quien = ej ? ej.nombre : '';
@@ -2187,9 +2218,13 @@
           burbuja(ej ? ej.texto : (p.textoEjemplo || (pl ? ejemploTexto(pl) : '')), a && a.imagen, pl ? pl.botones : [], !!(pl && pl.encabezado === 'IMAGE')) +
         '</section>' +
         '<section class="tarjeta grid3"><div class="dato"><span>Para</span><b>' + nMandar + ' médicos</b></div><div class="dato"><span>Costo aprox.</span><b>$' + Math.round(nMandar * 0.7298 * 1.16) + '</b></div><div class="dato"><span>Hoy</span><b>' + ((p.enviadosHoy || 0) + nMandar) + ' / ' + (p.tope || 250) + '</b></div></section>';
-      var puede = !cargando && pl && nMandar > 0 && !bloqueo && p.semaforo !== 'Rojo';
-      var botones = '<button class="boton-sec" id="prueba"' + (pl ? '' : ' disabled') + ' style="width:100%;height:46px">📱 Mandarme una prueba</button>' +
-        '<button class="boton" id="mandar"' + (puede ? '' : ' disabled') + '>' + (cargando ? 'Revisando…' : bloqueo ? 'Disponible el ' + esc(cuando(p.bloqueadoHasta)) : !a ? 'Primero arma el lote ↑' : !nMandar ? 'No hay a quién mandar' : 'Mandar a ' + nMandar + ' médicos') + '</button>';
+      var puede = !cargando && pl && nMandar > 0 && !bloqueo && p.semaforo !== 'Rojo' && !E.mandando;
+      // 21 dic: mientras se manda, el botón se queda verde con ruedita y una barrita que avanza (aunque la pantalla se vuelva a dibujar).
+      var md = E.mandando, mdSeg = md ? Math.max(8, md.n * 0.75) : 0, mdYa = md ? (Date.now() - md.t0) / 1000 : 0;
+      var botones = '<button class="boton-sec' + (E.probando ? ' btn-cargando' : '') + '" id="prueba"' + (pl && !E.probando ? '' : ' disabled') + ' style="width:100%;height:46px">' + (E.probando ? 'Mandando prueba…' : '📱 Mandarme una prueba') + '</button>' +
+        (md ? '<button class="boton btn-cargando" id="mandar" disabled aria-busy="true">Mandando a ' + md.n + ' médicos…<span class="btn-barra" style="animation-duration:' + mdSeg.toFixed(1) + 's;animation-delay:-' + Math.min(mdYa, mdSeg).toFixed(1) + 's"></span></button>' +
+          '<p class="nota" style="text-align:center;margin:6px 0 0">No cierres la app · tarda como ' + Math.max(1, Math.round(md.n * 0.75 / 60)) + ' min</p>'
+        : '<button class="boton" id="mandar"' + (puede ? '' : ' disabled') + '>' + (cargando ? 'Revisando…' : bloqueo ? 'Disponible el ' + esc(cuando(p.bloqueadoHasta)) : !a ? 'Primero arma el lote ↑' : !nMandar ? 'No hay a quién mandar' : 'Mandar a ' + nMandar + ' médicos') + '</button>');
       var cuerpo = aviso + paso1 + paso2 + paso3 + botones + '<div style="height:90px"></div>';
       var mismaVista = !!app.querySelector('[data-plantilla], [data-fuente]');
       var yPrev = mismaVista ? ((app.querySelector('.contenido') || {}).scrollTop || 0) : 0;
@@ -2212,25 +2247,28 @@
       var bArmar = $('armar'); if (bArmar) bArmar.onclick = armar;
       var bVer = $('verArmado'); if (bVer) bVer.onclick = verArmado;
       $('prueba').onclick = function () {
-        var o = opciones(), btn = $('prueba'); btn.disabled = true; btn.textContent = 'Mandando prueba…';
+        if (E.probando) return;
+        var o = opciones(); E.probando = true; dibujar();
         api('mandarmePrueba', o.plantilla, o.idioma).then(function (r) { toast('Prueba enviada a tu WhatsApp (' + r.tel + ')'); })
           .catch(function (e) { toast(e.message, 'error'); })
-          .then(function () { btn.disabled = false; btn.textContent = '📱 Mandarme una prueba'; });
+          .then(function () { E.probando = false; dibujar(); });
       };
       $('mandar').onclick = function () {
+        if (E.mandando) return;
         var o = opciones();
         confirmar('¿Mandar a ' + nMandar + ' médicos?',
           'Mensaje: ' + bonito(o.plantilla) + '\nA quién: ' + (esSegPl ? 'doctores que ya recibieron mensaje (seguimiento)' : 'doctores nuevos (nunca han recibido mensaje)') + '\nCosto aproximado: $' + Math.round(nMandar * 0.7298 * 1.16) + '\n\nNo se puede deshacer. El siguiente lote se habilita en 48 h.', 'Sí, mandar').then(function (si) {
           if (!si) return;
-          var btn = $('mandar'); btn.disabled = true; btn.textContent = 'Mandando… no cierres la app (≈' + Math.max(1, Math.round(nMandar * 0.7 / 60)) + ' min)';
+          E.mandando = { n: nMandar, t0: Date.now() }; dibujar();
           (esSegPl ? api('mandarLoteSeguimiento', { plantilla: o.plantilla, idioma: o.idioma, tels: a.contactos.map(function (c) { return c.telefono; }) }) : api('mandarLote', nMandar, o)).then(function (r) {
-            E.armado = null;
+            E.mandando = null; E.armado = null;
             toast('✅ Lote ' + r.lote + ': ' + r.enviados + ' enviados' + (r.fallidos ? ' · ' + r.fallidos + ' no se pudieron' : ''));
             E.previa = null; E.plantillas = null; ir('semaforo');
           }).catch(function (e) {
             // Si se cortó la conexión o tardó demasiado, el lote pudo haber salido: se manda a revisar el Semáforo.
+            E.mandando = null;
             if (/Sin conexión|Tardó demasiado/.test(e.message)) { toast('Se perdió la conexión mientras se mandaba. El lote pudo haber salido: revisa el Semáforo antes de intentar otra vez.', 'error'); E.previa = null; E.plantillas = null; ir('semaforo'); return; }
-            toast(e.message, 'error'); btn.disabled = false; btn.textContent = 'Mandar a ' + nMandar + ' médicos';
+            toast(e.message, 'error'); dibujar();
           });
         });
       };
@@ -2565,7 +2603,7 @@
             segPuntoTab();
             toast({ cita: '✅ Cita guardada', nocontesto: 'Guardado: sigue en Por llamar', nointeresa: 'Guardado: pasó a BAJA', volver: 'Guardado: te lo recuerdo ese día' }[st.r] || 'Guardado ✓');
             E.llamStats = null; cargarLlamStats();
-          }).catch(function (e) { bt.disabled = false; bt.textContent = 'Guardar'; toast('No se guardó: ' + e.message, 'error'); });
+          }).catch(function (e) { bt.disabled = false; bt.classList.remove('btn-cargando'); bt.textContent = 'Guardar'; toast('No se guardó: ' + e.message, 'error'); });
         };
         if (st.r === 'nointeresa') confirmar('¿' + nombreDe(x) + ' no está interesado?', 'Pasa a BAJA y Marco deja de escribirle.', 'Sí, no le interesa', true).then(function (si) { if (si) seguir(); });
         else seguir();
@@ -2632,14 +2670,22 @@
   }
   function editarSeguimiento(x) {
     var st = { prioridad: x.prioridadManual ? x.prioridad : '', estado: x.estado || '', atiendo: false };
-    var hora0 = '11:00', fecha0 = segHoy(1);
+    var hora0 = '11:00', fecha0 = segHoy(1), tipo0 = 'Presencial';
+    // 21 dic: si ya tiene cita, se puede corregir (día, hora o tipo) o cancelar. Los datos de la cita salen de lo guardado y del calendario.
+    var tieneCita = x.estado === 'cita' || x.etapa === 'Cita', citaEv = null;
+    var mC = /^(\d{4}-\d{2}-\d{2}) (\d{1,2}):(\d{2})(?: · (.+))?$/.exec(String(x.citaCuando || ''));
+    if (mC) { fecha0 = mC[1]; hora0 = ('0' + mC[2]).slice(-2) + ':' + mC[3]; if (/llamada|video/i.test(mC[4] || '')) tipo0 = /video/i.test(mC[4]) ? 'Videollamada' : 'Llamada'; }
+    var orig = { f: fecha0, h: hora0, t: tipo0 };
     abrirHoja('<h2 class="hoja-titulo">' + esc(nombreDe(x)) + '</h2>' +
       '<span class="seg-lbl">Prioridad</span><div class="seg-ops tres" id="sgPri">' + ['caliente', 'tibio', 'frio'].map(function (p) { return '<button type="button" class="seg-op" data-p="' + p + '">' + SEG_PRI_TXT[p] + '</button>'; }).join('') + '</div>' +
       '<p class="nota" id="sgPriNota" style="margin:-6px 0 10px"></p>' +
       '<span class="seg-lbl">¿Cómo va?</span><div class="seg-ops" id="sgEst">' + ['contacto', 'nocontesto', 'cita', 'descartado'].map(function (e) { return '<button type="button" class="seg-op" data-e="' + e + '">' + SEG_EST[e] + '</button>'; }).join('') + '</div>' +
-      '<div id="sgCita" style="display:none"><span class="seg-lbl">Día y hora de la cita</span><div class="seg-dos"><input id="sgCitaF" class="campo" type="date" value="' + fecha0 + '"><input id="sgCitaH" class="campo" type="time" value="' + hora0 + '"></div>' +
-      '<div class="seg-ops tres" id="sgTipo" style="margin-top:8px">' + ['Presencial', 'Llamada', 'Videollamada'].map(function (t, i) { return '<button type="button" class="seg-op' + (i ? '' : ' sel') + '" data-t="' + t + '">' + t + '</button>'; }).join('') + '</div>' +
-      '<p class="nota" style="margin:-4px 0 10px">Se pone en el calendario de citas y el doctor pasa a etapa Cita. No se le manda mensaje.</p></div>' +
+      '<div id="sgCita" style="display:none">' +
+      (tieneCita ? '<div class="seg-cita-actual" id="sgCitaActual">📅 <b>Cita actual:</b> <span id="sgCitaTxt">' + esc(x.citaCuando ? segCitaBonita(x.citaCuando) : 'buscando en el calendario…') + '</span></div>' : '') +
+      '<span class="seg-lbl">' + (tieneCita ? '¿Hay un error? Corrige el día, la hora o el tipo' : 'Día y hora de la cita') + '</span><div class="seg-dos"><input id="sgCitaF" class="campo" type="date" value="' + fecha0 + '"><input id="sgCitaH" class="campo" type="time" value="' + hora0 + '"></div>' +
+      '<div class="seg-ops tres" id="sgTipo" style="margin-top:8px">' + ['Presencial', 'Llamada', 'Videollamada'].map(function (t) { return '<button type="button" class="seg-op' + (t === tipo0 ? ' sel' : '') + '" data-t="' + t + '">' + t + '</button>'; }).join('') + '</div>' +
+      '<p class="nota" style="margin:-4px 0 10px">' + (tieneCita ? 'Si cambias algo, la cita se mueve en tu calendario y en el de Humberto. No se le manda mensaje al doctor.' : 'Se pone en el calendario de citas y el doctor pasa a etapa Cita. No se le manda mensaje.') + '</p>' +
+      (tieneCita ? '<button type="button" class="boton-sec peligro-sec ancho" id="sgCitaCancelar" style="margin:0 0 12px">🗑 Cancelar la cita</button>' : '') + '</div>' +
       '<div id="sgDesc" style="display:none"><span class="seg-lbl">¿Por qué se descarta?</span><input id="sgMotivo" class="campo" placeholder="Ej. ya compró en otro lado" value="' + esc(x.motivoDescarte || '') + '">' +
       '<div class="seg-aviso">Pasa a etapa BAJA: ya no se le podrá escribir desde Space Chat y Marco se pone en pausa.</div></div>' +
       '<div id="sgPasoBox"><span class="seg-lbl">Próximo paso</span><input id="sgPaso" class="campo" placeholder="Ej. llamarle para fijar cita" value="' + esc(x.proximoPaso || '') + '">' +
@@ -2661,15 +2707,47 @@
       h.querySelectorAll('#sgEst .seg-op').forEach(function (o) { o.onclick = function () { var e = o.getAttribute('data-e'); st.estado = st.estado === e ? '' : e; marcar(); }; });
       h.querySelectorAll('#sgTipo .seg-op').forEach(function (o) { o.onclick = function () { h.querySelectorAll('#sgTipo .seg-op').forEach(function (k) { k.classList.toggle('sel', k === o); }); }; });
       h.querySelectorAll('.seg-rapidas [data-d]').forEach(function (b) { b.onclick = function () { var d = b.getAttribute('data-d'); q('#sgFecha').value = d === '' ? '' : segHoy(Number(d)); }; });
+      if (tieneCita && !st.estado) st.estado = 'cita';
       marcar();
       q('[data-r="no"]').onclick = function () { cerrarHoja(); };
+      function tipoSel() { var t = h.querySelector('#sgTipo .seg-op.sel'); return t ? t.getAttribute('data-t') : 'Presencial'; }
+      function citaCambio() { return q('#sgCitaF').value !== orig.f || q('#sgCitaH').value !== orig.h || tipoSel() !== orig.t; }
+      // La cita real (la del calendario). Si la encuentra y no había fecha guardada, llena los campos con ella.
+      if (tieneCita) api('citasDoctor', x.id || x.telefono).then(function (l) {
+        if (!$('sgCitaActual') || !h.isConnected) return;
+        var prox = (l || []).filter(function (e) { return e && e.fecha; });
+        citaEv = prox[0] || null;
+        if (!citaEv) { if (!x.citaCuando) q('#sgCitaTxt').textContent = 'no la encontré en el calendario'; return; }
+        q('#sgCitaTxt').textContent = segCitaBonita(citaEv.fecha + ' ' + citaEv.hora + (citaEv.tipo ? ' · ' + citaEv.tipo : '')) + (prox.length > 1 ? ' (tiene ' + prox.length + ' citas; se cambia la más próxima)' : '');
+        if (!citaCambio()) { orig = { f: citaEv.fecha, h: citaEv.hora, t: citaEv.tipo || orig.t }; q('#sgCitaF').value = orig.f; q('#sgCitaH').value = orig.h; h.querySelectorAll('#sgTipo .seg-op').forEach(function (k) { k.classList.toggle('sel', k.getAttribute('data-t') === orig.t); }); }
+      }).catch(function () { var t = $('sgCitaTxt'); if (t && !x.citaCuando) t.textContent = 'sin datos del calendario'; });
+      var bCan = q('#sgCitaCancelar');
+      if (bCan) bCan.onclick = function () {
+        confirmar('¿Cancelar la cita de ' + nombreDe(x) + '?', 'Se borra de tu calendario y del de Humberto, y el doctor regresa a Interesado. No se le manda mensaje.', 'Sí, cancelar cita', true).then(function (si) {
+          if (!si) return;
+          api('citaCancelar', x.id || x.telefono, { eventoId: citaEv && citaEv.eventoId || '', quien: segYo() }).then(function (nx) {
+            ['estado', 'proximoPaso', 'fechaProxima', 'citaCuando', 'etapa'].forEach(function (k) { if (nx && nx[k] !== undefined) x[k] = nx[k]; });
+            segGuardarCache(); if (nx && nx.etapa && x.telefono) aplicarEtapa(x.telefono, nx.etapa);
+            if (E.pintarSeg) E.pintarSeg();
+            toast('Cita cancelada ✓' + (nx && nx.avisos && nx.avisos.length ? ' · ' + nx.avisos.join(' · ') : ''));
+          }).catch(function (e) { toast('No se canceló: ' + e.message, 'error'); });
+        });
+      };
       q('[data-r="si"]').onclick = function () {
         var bt = this, cambios = { quien: segYo() };
         if (st.prioridad !== (x.prioridadManual ? x.prioridad : '')) cambios.prioridad = st.prioridad;
         if (st.estado !== (x.estado || '')) cambios.estado = st.estado;
-        if (st.estado === 'cita' && x.estado !== 'cita') {
+        var moverCita = null;
+        if (st.estado === 'cita' && tieneCita) {
+          // Ya tenía cita: no se crea otra; si cambiaste algo, se corrige la que ya está.
+          if (citaCambio()) {
+            moverCita = { eventoId: citaEv && citaEv.eventoId || '', fecha: q('#sgCitaF').value, hora: q('#sgCitaH').value, tipo: tipoSel(), quien: segYo() };
+            if (!moverCita.fecha || !moverCita.hora) return toast('Pon el día y la hora de la cita', 'error');
+            delete cambios.estado; // citaCambiar ya la deja como "Cita agendada"
+          }
+        } else if (st.estado === 'cita' && x.estado !== 'cita') {
           cambios.citaFecha = q('#sgCitaF').value; cambios.citaHora = q('#sgCitaH').value;
-          var tsel = h.querySelector('#sgTipo .seg-op.sel'); cambios.citaTipo = tsel ? tsel.getAttribute('data-t') : 'Presencial';
+          cambios.citaTipo = tipoSel();
           if (!cambios.citaFecha || !cambios.citaHora) return toast('Pon el día y la hora de la cita', 'error');
         }
         if (st.estado === 'descartado') {
@@ -2681,10 +2759,15 @@
           if (f !== (x.fechaProxima || '')) cambios.fechaProxima = f;
         }
         var ck = q('#sgAtiendo'); if (ck && ck.checked) cambios.atiendo = segYo();
-        if (Object.keys(cambios).length === 1) return cerrarHoja();
+        if (Object.keys(cambios).length === 1 && !moverCita) return cerrarHoja();
         var seguir = function () {
-          bt.disabled = true; bt.textContent = 'Guardando…';
-          api('seguimientoGuardar', x.id || x.telefono, cambios).then(function (nx) {
+          bt.disabled = true; bt.classList.add('btn-cargando'); bt.textContent = moverCita ? 'Cambiando la cita…' : 'Guardando…';
+          var paso1 = moverCita ? api('citaCambiar', x.id || x.telefono, moverCita) : Promise.resolve(null);
+          paso1.then(function (rc) {
+            if (rc) { ['citaCuando', 'estado', 'etapa'].forEach(function (k) { if (rc[k] !== undefined) x[k] = rc[k]; }); }
+            if (Object.keys(cambios).length === 1) return rc;
+            return api('seguimientoGuardar', x.id || x.telefono, cambios).then(function (nx) { if (rc && nx) nx.avisos = (rc.avisos || []).concat(nx.avisos || []); return nx; });
+          }).then(function (nx) {
             cerrarHoja();
             ['prioridad', 'prioridadManual', 'estado', 'proximoPaso', 'fechaProxima', 'motivoDescarte', 'quien', 'cuando', 'citaCuando', 'etapa', 'pausa'].forEach(function (k) { if (nx && nx[k] !== undefined) x[k] = nx[k]; });
             if (nx && !nx.prioridadManual) x.prioridad = x.prioridadAuto;
@@ -2693,7 +2776,7 @@
             if (x.telefono && (cambios.atiendo || cambios.estado === 'descartado')) ponerPausaLocal(x.telefono, nx && nx.pausa || cambios.atiendo || segYo());
             if (E.pintarSeg) E.pintarSeg();
             toast('Guardado ✓' + (nx && nx.avisos && nx.avisos.length ? ' · ' + nx.avisos.join(' · ') : ''));
-          }).catch(function (e) { bt.disabled = false; bt.textContent = 'Guardar'; toast('No se guardó: ' + e.message, 'error'); });
+          }).catch(function (e) { bt.disabled = false; bt.classList.remove('btn-cargando'); bt.textContent = 'Guardar'; toast('No se guardó: ' + e.message, 'error'); });
         };
         if (cambios.estado === 'descartado') confirmar('¿Descartar a ' + nombreDe(x) + '?', 'Pasa a BAJA y Marco deja de escribirle.', 'Descartar', true).then(function (si) { if (si) seguir(); });
         else seguir();
