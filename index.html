@@ -440,7 +440,7 @@ function api(fn, ...args) {
 const HECHAS = new Set();
 function limpiaInicio(d) { if (d) ['vencidas', 'deHoy', 'proximas'].forEach(k => d[k] = (d[k] || []).filter(t => !HECHAS.has(t.id))); return d; }
 function guardaChats() { clearTimeout(guardaChats.t); guardaChats.t = setTimeout(() => {
-  MEM.poner('chats', CH.lista);
+  MEM.poner('chats', CH.lista); MEM.poner('rap', RAP.mapa && CH.lista === RAP.lista ? { hasta: RAP.hasta, completa: RAP.completa } : null);
   const o = {}; CH.lista.filter(c => CH.convs[c.telefono]).slice(0, 20).forEach(c => { const v = CH.convs[c.telefono]; o[c.telefono] = Object.assign({}, v, { mensajes: v.mensajes.filter(m => !m._tmp || m.estado === 'enviado').slice(-60).map(m => { const x = Object.assign({}, m); delete x._reenviar; delete x.local; return x; }) }); });
   MEM.poner('convs', o);
 }, 800); }
@@ -449,7 +449,7 @@ async function recordar() {
     const m = await Promise.race([MEM.todo(), new Promise((_, no) => setTimeout(() => no(new Error('lento')), 1200))]);
     if (m.inicio) { S.inicio = m.inicio; S.proyectos = m.inicio.proyectos; }
     if (m.embudo) S.embudo = m.embudo; if (m.reportes) S.reportes = m.reportes; if (m.reglas) S.reglas = m.reglas;
-    if (m.chats && m.chats.length) { CH.lista = m.chats; CH.cargado = true; } if (m.convs) CH.convs = m.convs;
+    if (m.chats && m.chats.length) { CH.lista = m.chats; CH.cargado = true; if (!DEMO) RAP.restaurar(m.chats, m.rap); } if (m.convs) CH.convs = m.convs;
     if (m.listos) LISTOS = m.listos; if (m.correos) CP.correos = m.correos; if (m.resumen) CP.res = m.resumen;
   } catch (e) {}
 }
@@ -458,7 +458,7 @@ async function adelantar() {
   if (document.hidden || !S.ses) return;
   try { if (S.vista !== 'embudo') { S.embudo.medica = await api('betaEmbudo', 'medica'); MEM.poner('embudo', S.embudo); } } catch (e) {}
   for (const c of CH.lista.slice(0, 12)) {
-    if (!S.ses) return; const v = CH.convs[c.telefono]; if (v && v.contacto && v.contacto.ultimaHora === c.ultimaHora) continue;
+    if (!S.ses || document.hidden) return; const v = CH.convs[c.telefono]; if (v && v.contacto && v.contacto.ultimaHora === c.ultimaHora) continue;
     try { const r = desempaca(await api('conversacion', c.telefono, true)); if (r && r.contacto && CH.tel !== c.telefono) CH.convs[c.telefono] = r; } catch (e) { return; }
   }
   guardaChats();
@@ -466,7 +466,11 @@ async function adelantar() {
 // ---- Lectura rápida: Hoy, Chats, Embudo y Reportes se leen de Supabase con un pase que da el cerebro (solo lectura, 7 días).
 // Si algo falla o tarda, se usa el cerebro como siempre. Guardar sigue pasando siempre por el cerebro.
 const RAP = {
-  pase: null, apagada: 0, mapa: null, hasta: '',
+  pase: null, apagada: 0, mapa: null, hasta: '', tope: '', topeVisto: 0, completa: 0, lista: null, vivas: new Set(), oculta: 0,
+  // Al esconder la app se cortan las lecturas a medias; al volver se piden otra vez (no cuentan como falla).
+  ocultar() { this.oculta = Date.now(); this.vivas.forEach(c => c.abort()); },
+  // Al abrir se sigue desde la lista guardada en el aparato: solo se piden los cambios. Una vez al día se baja completa.
+  restaurar(lista, r) { if (r && r.hasta && lista && lista.length && Date.now() - r.completa < 864e5) { this.mapa = new Map(lista.map(c => [String(c.id), c])); this.hasta = r.hasta; this.completa = r.completa; } },
   async conPase() {
     if (!this.pase) try { this.pase = JSON.parse(localStorage.getItem('sc_pase') || 'null'); } catch (e) {}
     if (this.pase && this.pase.de === (S.ses && S.ses.sesion || '').slice(-12) && Date.parse(this.pase.vence) > Date.now() + 36e5) return this.pase;
@@ -476,24 +480,29 @@ const RAP = {
   olvidar() { this.pase = null; this.mapa = null; this.hasta = ''; try { localStorage.removeItem('sc_pase'); } catch (e) {} },
   descansar(min) { this.apagada = Date.now() + min * 6e4; this.mapa = null; this.hasta = ''; },
   async pedir(cuerpo, otra) {
-    const p = await this.conPase(), corta = new AbortController(), t = setTimeout(() => corta.abort(), 8000);
+    const p = await this.conPase(), corta = new AbortController(), t = setTimeout(() => corta.abort(), 8000); this.vivas.add(corta);
     try {
       const r = await fetch(p.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-pase': p.pase }, body: JSON.stringify(cuerpo), signal: corta.signal });
       if (r.status === 401 && !otra) { this.olvidar(); return this.pedir(cuerpo, true); }
       const j = await r.json(); if (!j.ok) throw new Error(j.mensaje || 'Algo falló'); return j.data;
-    } finally { clearTimeout(t); }
+    } finally { clearTimeout(t); this.vivas.delete(corta); }
   },
   // Al abrir un chat hay que marcarlo como leído: eso se guarda en el cerebro, por detrás.
   leido(conv, tel) { if (conv && conv.contacto && Number(conv.contacto.sinLeer) > 0) { const yaVa = this.avisado === tel && Date.now() - this.cuando < 2e4; conv.contacto.sinLeer = 0; const c = this.mapa && this.mapa.get(String(conv.contacto.id)); if (c) c.sinLeer = 0; if (!yaVa) { this.avisado = tel; this.cuando = Date.now(); apiCerebro('conversacion', tel).catch(() => {}); } } return conv; },
   async chats(tel) {
     // La primera vez baja la lista completa; después, solo los chats que cambiaron.
-    let d = await this.pedir({ que: 'chats', desde: this.mapa ? this.hasta : null, tel: tel || '' });
-    if (!this.mapa) this.mapa = new Map();
+    if (this.mapa && Date.now() - this.completa > 864e5) this.mapa = null;
+    const toda = !this.mapa, d = await this.pedir({ que: 'chats', desde: toda ? null : this.hasta, tel: tel || '' });
+    if (toda || !this.mapa) { this.mapa = new Map(); this.completa = Date.now(); }
+    let igual = !toda && !d.chats.length;
     d.chats.forEach(c => this.mapa.set(String(c.id), c));
-    if (this.mapa.size !== d.total) { const e = await this.pedir({ que: 'chats' }); this.mapa = new Map(e.chats.map(c => [String(c.id), c])); d.hasta = e.hasta; }
-    this.hasta = d.hasta ? new Date(Date.parse(d.hasta) - 5000).toISOString() : '';
+    if (this.mapa.size !== d.total) { const e = await this.pedir({ que: 'chats' }); this.mapa = new Map(e.chats.map(c => [String(c.id), c])); d.hasta = e.hasta; this.completa = Date.now(); igual = false; }
+    // Recién cambió algo: se repiten 5 s por si otro guardado venía a medias. Ya tranquilo: solo lo posterior.
+    if (d.hasta !== this.tope) { this.tope = d.hasta; this.topeVisto = Date.now(); }
+    this.hasta = !d.hasta ? '' : Date.now() - this.topeVisto > 1e4 ? d.hasta : new Date(Date.parse(d.hasta) - 5000).toISOString();
     const conv = this.leido(d.conv, tel);
-    return { chats: [...this.mapa.values()].sort((a, b) => a.ultimaHora < b.ultimaHora ? 1 : a.ultimaHora > b.ultimaHora ? -1 : 0), conv };
+    this.lista = [...this.mapa.values()].sort((a, b) => a.ultimaHora < b.ultimaHora ? 1 : a.ultimaHora > b.ultimaHora ? -1 : 0);
+    return { chats: this.lista, conv, igual };
   },
   leer(fn, a) {
     if (fn === 'betaInicio') return this.pedir({ que: 'inicio' });
@@ -504,10 +513,38 @@ const RAP = {
   }
 };
 const telLimpio = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 10) d = '52' + d; if (d.length === 13 && d.startsWith('521')) d = '52' + d.slice(3); return d; };
+// ---- Ritmo: cuánto esperar para volver a preguntar. Escondida o con la pantalla apagada: nada.
+let USO = Date.now(), DESPERTO = 0;
+const quieta = () => Date.now() - USO;
+const ritmo = () => { const q = quieta(); return q < 6e4 ? 6000 : q < 3e5 ? 20000 : q < 18e5 ? 60000 : 300000; };
+const alVer = () => document.hidden ? new Promise(ok => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); ok(); } }; document.addEventListener('visibilitychange', f); }) : Promise.resolve();
+function latido() {
+  clearTimeout(CH.timer); if (document.hidden || !S.ses || S.vista !== 'chats') return;
+  CH.timer = setTimeout(async () => { if (document.hidden || S.vista !== 'chats') return; await sincChats(); latido(); }, RAP.mapa ? ritmo() : Math.max(12000, ritmo()));
+}
+// Al volver a la app (o a tocarla después de un rato): se actualiza al momento lo que estás viendo.
+function despertar() {
+  if (!S.ses || document.hidden) return;
+  USO = Date.now(); if (USO - DESPERTO < 3000) return; DESPERTO = USO;
+  if (!CH.sincronizando) sincChats(); latido();
+  if (S.vista === 'hoy') vistaHoy(true);
+  else if (S.vista === 'embudo') embudoCallado();
+  if (!DEMO && Date.now() - (EQ.pedido || 0) > 6e4) { EQ.pedido = Date.now(); cargarEquipo(); }
+}
+function uso() { const q = quieta(); USO = Date.now(); if (q > 6e4) despertar(); }
+['pointerdown', 'keydown', 'wheel', 'touchmove', 'mousemove'].forEach(e => addEventListener(e, uso, { passive: true, capture: true }));
+document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(CH.timer); RAP.ocultar(); } else despertar(); });
+addEventListener('pageshow', e => { if (e.persisted) despertar(); });
+addEventListener('online', () => { RAP.apagada = 0; DESPERTO = 0; despertar(); });
 const RAPIDAS = ['betaInicio', 'betaEmbudo', 'betaReportes', 'conversacion', 'sincronizar'];
 async function apiRed(fn, ...args) {
   if (!DEMO && RAPIDAS.includes(fn) && Date.now() > RAP.apagada) {
-    try { return await RAP.leer(fn, args); } catch (e) { if (!S.ses) throw e; RAP.descansar(navigator.onLine === false ? 0 : 5); }
+    const t0 = Date.now();
+    try { return await RAP.leer(fn, args); } catch (e) {
+      if (!S.ses) throw e;
+      if (RAP.oculta >= t0) { await alVer(); if (!S.ses) throw e; try { return await RAP.leer(fn, args); } catch (e2) {} }
+      RAP.descansar(navigator.onLine === false ? 0 : 5);
+    }
   }
   return apiCerebro(fn, ...args);
 }
@@ -981,6 +1018,17 @@ function finCita(d, doc, st, r, antes) {
 function refrescar(extra) { if (extra) extra(); if (S.vista === 'hoy') vistaHoy(true); else api('betaInicio').then(r => S.inicio = r).catch(() => {}); }
 
 // ------------------------------------------------------------------ EMBUDO
+// Actualiza el embudo sin mover nada si no cambió, y sin perder en qué columna ibas.
+async function embudoCallado() {
+  const p = S.proyecto;
+  try {
+    const d = await api('betaEmbudo', p); if (JSON.stringify(d) === JSON.stringify(S.embudo[p])) return;
+    S.embudo[p] = d; MEM.poner('embudo', S.embudo);
+    if (S.vista !== 'embudo' || S.proyecto !== p || S.arrastrando || document.querySelector('.modal, .hoja')) return;
+    const m = $('#main'), t = m.querySelector('.tablero'), x = t ? t.scrollLeft : 0, y = [...m.querySelectorAll('.tj')].map(e => e.scrollTop), my = m.scrollTop;
+    m.innerHTML = pintaEmbudo(d); enganchaEmbudo(); const t2 = m.querySelector('.tablero'); if (t2) t2.scrollLeft = x; m.querySelectorAll('.tj').forEach((e, i) => e.scrollTop = y[i] || 0); m.scrollTop = my;
+  } catch (e) {}
+}
 async function vistaEmbudo() {
   const m = $('#main'), p = S.proyecto, ya = S.embudo[p];
   m.innerHTML = ya ? pintaEmbudo(ya) : `<div class="tablero">${'<div class="col"><div class="esq" style="height:22px;margin-bottom:10px;width:60%"></div><div class="esq" style="height:80px;margin-bottom:8px"></div><div class="esq" style="height:80px"></div></div>'.repeat(4)}</div>`;
@@ -1317,7 +1365,7 @@ async function cargarEquipo() {
   if (!S.ses) return;
   try { const l = desempaca(await api('equipoLista')) || [], cambio = JSON.stringify(l) !== JSON.stringify(EQ.l) || !EQ.cargado; EQ.l = l; EQ.cargado = true; if (CH.tel === 'equipo') { eqVisto(); if (cambio) pintaEqMsgs(); } if (cambio) { contarSinLeer(); if (S.vista === 'chats') pintaListaCh(); } } catch (e) {}
 }
-setInterval(() => { if (!S.ses || document.hidden || DEMO) return; EQ.t = (EQ.t || 0) + 1; if (CH.tel === 'equipo' ? EQ.t % 2 === 0 : EQ.t % 12 === 0) cargarEquipo(); if (EQ.t % 24 === 0) cargarSugerencias(); }, 5000);
+setInterval(() => { if (!S.ses || document.hidden || DEMO) return; EQ.t = (EQ.t || 0) + 1; const q = quieta(); if (q > 6e4 && EQ.t % (q > 3e5 ? 60 : 12)) return; if (CH.tel === 'equipo' ? EQ.t % 2 === 0 : EQ.t % 12 === 0) cargarEquipo(); if (EQ.t % 24 === 0) cargarSugerencias(); }, 5000);
 function filaEquipo() { const u = EQ.l[EQ.l.length - 1], n = eqNuevos(); return `<div class="fch eq ${CH.tel === 'equipo' ? 'sel' : ''} ${n ? 'nuevo' : ''}" data-tel="equipo"><div class="av">🤖</div><div class="cu"><div class="l1"><span class="nm">Marco · Equipo</span><span class="hr">${u ? horaCh(u.hora) : ''}</span></div><div class="l2"><span class="ul">${u ? esc((u.quien === miNombreEq() ? 'Tú' : u.quien) + ': ' + (u.texto || 'Archivo')) : 'Chat interno con Marco'}</span>${n ? `<span class="num">${n}</span>` : ''}</div></div></div>`; }
 const eqPensando = () => { const u = EQ.pend[EQ.pend.length - 1] || EQ.l[EQ.l.length - 1]; return !!(u && u.quien !== 'Marco' && Date.now() - u.hora < 3e5 && !/^[⏸▶]/.test(String(u.texto || ''))); };
 function pintaEquipo() {
@@ -1367,7 +1415,7 @@ function vistaChats() {
   if (CH.cargado) pintaListaCh();
   if (CH.tel && ancho()) abrirChat(CH.tel, true);
   sincChats();
-  clearInterval(CH.timer); CH.timer = setInterval(() => { if (S.vista === 'chats' && !document.hidden && (RAP.mapa || !(CH.pulso = ((CH.pulso || 0) + 1) % 2))) sincChats(); }, 6000);
+  latido();
 }
 function pintaListaCh() {
   const el = $('#cls'); if (!el) return;
@@ -1404,11 +1452,12 @@ function vistazo(tel) {
   };
 }
 async function sincChats() {
+  if (document.hidden) return; // al volver, despertar() la pide
   if (CH.sincronizando) { CH.pend = true; return CH.sincronizando; }
   const tel = CH.tel === 'equipo' ? '' : CH.tel;
   CH.sincronizando = (async () => {
     try {
-      const d = desempaca(await api('sincronizar', tel || ''));
+      const d = desempaca(await api('sincronizar', tel || '')); let nuevo = !(d && d.igual);
       CH.lista = (d && d.chats) || CH.lista; CH.cargado = true;
       if (d && d.conv && d.conv.contacto && tel) {
         const prev = CH.convs[tel], pend = prev ? prev.mensajes.filter(x => x._tmp && x.estado !== 'enviado') : [];
@@ -1416,9 +1465,9 @@ async function sincChats() {
         const cambio = !prev || JSON.stringify(prev.mensajes.map(x => [x.hora, x.estado, x.texto])) !== JSON.stringify(d.conv.mensajes.map(x => [x.hora, x.estado, x.texto])) || JSON.stringify(prev.contacto) !== JSON.stringify(d.conv.contacto);
         CH.convs[tel] = d.conv;
         CH.lista.forEach(c => { if (c.telefono === tel) c.sinLeer = 0; });
-        if (cambio && CH.tel === tel) pintaConv();
+        if (cambio) nuevo = true; if (cambio && CH.tel === tel) pintaConv();
       }
-      contarSinLeer(); guardaChats();
+      contarSinLeer(); if (nuevo) guardaChats();
       if (S.vista === 'chats') pintaListaCh(); else repintaHoy();
     } catch (e) { if (!CH.cargado && $('#cls')) $('#cls').innerHTML = `<div class="vacio">⚠️ ${esc(e.message)}</div>`; }
     finally { CH.sincronizando = null; if (CH.pend) { CH.pend = false; sincChats(); } }
@@ -1815,7 +1864,7 @@ let SEM_TIMER = null;
 function semaforoVivo() {
   clearInterval(SEM_TIMER);
   SEM_TIMER = setInterval(async () => {
-    if (S.vista !== 'campanas' || document.hidden || !['resumen', 'wa'].includes(CP.sub)) return;
+    if (S.vista !== 'campanas' || document.hidden || quieta() > 3e5 || !['resumen', 'wa'].includes(CP.sub)) return;
     try { const s = desempaca(await api('semaforo')); CP.semaforo = s; const el = $('#semf'); if (el) { const n = document.createElement('div'); n.innerHTML = semaforoHtml(s, CP.sub === 'resumen'); el.replaceWith(n.firstElementChild); } } catch (e) {}
   }, 20000);
 }
