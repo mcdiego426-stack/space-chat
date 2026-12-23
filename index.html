@@ -1784,7 +1784,18 @@ function vistaMas() {
   </div><p style="margin:18px 2px 0;font-size:13px;color:var(--tx2)">¿Extrañas algo? <a class="lk" href="anterior.html">Abrir la versión anterior</a></p></div>`;
   estadoAvisos(); $('#mavi').onclick = activarAvisos;
   document.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => ir(b.dataset.ir));
+  if (S.inicio && S.inicio.yo === 'diego') { const b = document.createElement('button'); b.id = 'mcon'; b.innerHTML = '🔑<div><b>Conexiones</b><span>Llaves de Supabase y de anuncios de Meta</span></div>'; $('.menu').appendChild(b); b.onclick = formConexiones; }
   $('#mdoc').onclick = formDoctor; $('#mimp').onclick = () => $('#mimf').click(); $('#mimf').onchange = e => { const f = e.target.files[0]; e.target.value = ''; importarExcel(f); };
+}
+
+// ------------------------------------------------------------------ CONEXIONES (solo Diego). La llave va directo al cerebro: no se guarda en el aparato ni se vuelve a mostrar.
+const LLAVES = { SUPABASE_LLAVE: ['Supabase', 'Secret key (empieza con sb_secret_)'], META_ADS_TOKEN: ['Anuncios de Meta', 'Token (empieza con EA)'] };
+function formConexiones() {
+  const d = modal(`<h4>Conexiones</h4><p class="cdia" style="margin-top:-8px">Pega la llave aquí. Se prueba antes de guardarla y después ya nadie la puede ver.</p><div id="kl"><div class="esq" style="height:60px;margin-top:10px"></div><div class="esq" style="height:60px;margin-top:10px"></div></div><div class="pie2"><button class="btn gris" id="kc">Cerrar</button></div>`);
+  $('#kc', d).onclick = () => d.remove();
+  const pinta = e => { $('#kl', d).innerHTML = Object.keys(LLAVES).map(k => `<label class="c">${LLAVES[k][0]} · ${e[k] ? '<span style="color:var(--v)">✓ Conectado</span>' : 'Sin conectar'}</label><div style="display:flex;gap:8px"><input class="in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" data-k="${k}" placeholder="${e[k] ? 'Pega otra para cambiarla' : LLAVES[k][1]}" style="min-width:0"><button class="btn" data-g="${k}">Guardar</button></div>`).join('');
+    d.querySelectorAll('[data-g]').forEach(b => b.onclick = () => cargando(b, async () => { const i = d.querySelector(`[data-k="${b.dataset.g}"]`), v = i.value.trim(); if (!v) throw new Error('Pega la llave primero'); const n = await api('llavePoner', b.dataset.g, v); i.value = ''; pinta(n); toast('✓ ' + LLAVES[b.dataset.g][0] + ' conectado'); }).catch(() => {})); };
+  api('llavesEstado').then(e => { if (d.isConnected) pinta(e); }).catch(e => { if (d.isConnected) $('#kl', d).innerHTML = `<div class="vacio">⚠️ ${esc(e.message)}</div>`; });
 }
 
 // ------------------------------------------------------------------ AVISOS AL CELULAR (los mismos de la app anterior)
