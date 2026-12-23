@@ -320,6 +320,7 @@ html.app .hoja .pan{padding-top:env(safe-area-inset-top)}
 #jalar.gira svg{animation:gira .8s linear infinite}
 #jalar.vuelve{transition:transform .25s ease,opacity .25s ease}
 
+.vivo{color:var(--v);font-weight:700;margin-left:6px;animation:lat 2s infinite}
 #toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translate(-50%,20px);background:#14201B;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;font-weight:500;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:90%;text-align:center}
 #toast.si{opacity:1;transform:translate(-50%,0)}
 @media (min-width:900px){nav.tabs{position:static} .kpis{max-width:680px}}
@@ -1099,7 +1100,8 @@ function pintaWa() {
   const nM = !a ? 0 : seg ? a.contactos.length : Math.min(p.cuantos || a.contactos.length, a.contactos.length), costo = Math.round(nM * 0.7298 * 1.16);
   const sem = CP.semaforo || {}, lotes = (sem.lotes || []).slice(-6).reverse();
   const ej = a && a.contactos[0];
-  el.innerHTML = `
+  semaforoVivo();
+  el.innerHTML = semaforoHtml(CP.semaforo, false) + `
     ${bloqueo ? `<div class="caja" style="background:var(--ambs);margin-bottom:12px"><b>⏳ Todavía no se puede mandar otro lote</b><p class="ex" style="margin:4px 0 0">Entre lotes se esperan 48 h para cuidar el número. Se habilita el ${esc(new Date(p.bloqueadoHasta).toLocaleString('es-MX', { weekday: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.</p></div>` : p.semaforo === 'Rojo' ? '<div class="caja" style="background:var(--rojos);margin-bottom:12px"><b>🛑 Semáforo en rojo</b><p class="ex" style="margin:4px 0 0">Hubo varias bajas en el último lote. Revisa antes de mandar más.</p></div>' : ''}
     <div class="rep"><div>
       <h3 style="margin-top:0">1 · ¿Qué mensaje?</h3>
@@ -1211,7 +1213,8 @@ async function campResumen() {
   camps.filter(x => x.estado === 'WITH_ISSUES').forEach(x => atn.push(['rojo', 'El anuncio “' + x.nombre + '” tiene problemas en Meta.', 'anuncios']));
   if (anu && !anu.conectado) atn.push(['azul', 'Conecta tus anuncios de Meta para verlos aquí.', 'anuncios']);
   const luz = c => `<span class="semf ${c === 'rojo' ? 'Rojo' : c === 'amb' ? 'Amarillo' : ''}"><i></i></span>`;
-  el.innerHTML = `${atn.length ? `<div class="caja" style="margin-bottom:12px"><h5>Necesita tu atención</h5>${atn.map(a => `<button class="it" data-a="${a[2]}" style="width:100%;border:0;background:none;text-align:left;padding:8px 0;cursor:pointer">${luz(a[0])}<span style="flex:1">${esc(a[1])}</span><span style="color:var(--tx2)">›</span></button>`).join('')}</div>` : '<div class="caja" style="margin-bottom:12px;background:var(--vs)"><b style="color:var(--v)">✓ Todo en orden en tus campañas</b></div>'}
+  semaforoVivo();
+  el.innerHTML = semaforoHtml(sem, true) + `${atn.length ? `<div class="caja" style="margin-bottom:12px"><h5>Necesita tu atención</h5>${atn.map(a => `<button class="it" data-a="${a[2]}" style="width:100%;border:0;background:none;text-align:left;padding:8px 0;cursor:pointer">${luz(a[0])}<span style="flex:1">${esc(a[1])}</span><span style="color:var(--tx2)">›</span></button>`).join('')}</div>` : '<div class="caja" style="margin-bottom:12px;background:var(--vs)"><b style="color:var(--v)">✓ Todo en orden en tus campañas</b></div>'}
   <div class="rep" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
     <div class="caja"><h5 style="display:flex;gap:8px;align-items:center">${luz(rojo || !calOk ? 'rojo' : bloq ? 'amb' : '')} WhatsApp</h5>
       <p style="font-size:15px;margin:6px 0"><b>${bloq ? 'Siguiente lote: ' + esc(new Date(prev.bloqueadoHasta).toLocaleString('es-MX', { weekday: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : rojo ? 'Mejor esperar antes de mandar' : 'Ya puedes mandar un lote'}</b></p>
@@ -1226,6 +1229,34 @@ async function campResumen() {
   </div>`;
   el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { CP.sub = b.dataset.a; vistaCampanas(); });
   if ($('#rpausa')) $('#rpausa').onclick = e => { const pausar = !cor.pausada; if (pausar && !confirm('¿Pausar la máquina de correos?')) return; cargando(e.currentTarget, async () => { await api('betaCorreosPausa', pausar); toast(pausar ? '⏸ Correos en pausa' : '▶ Correos reanudados'); campResumen(); }); };
+}
+
+
+// ------------------------------------------------------------------ SEMÁFORO EN VIVO (igual que la app normal, se actualiza solo)
+function calidadTxt(q) { q = String(q || '').toUpperCase(); return /GREEN/.test(q) ? 'Alta' : /YELLOW/.test(q) ? 'Media' : /RED/.test(q) ? 'Baja' : q ? q : '…'; }
+function plantillaTxt(e) { e = String(e || '').toUpperCase(); return !e ? '…' : /APPROVED/.test(e) ? 'Aprobada' : /PAUSED/.test(e) ? 'En pausa por Meta' : /REJECTED|DISABLED/.test(e) ? 'Rechazada' : /PENDING/.test(e) ? 'En revisión' : e; }
+function semaforoHtml(s, compacto) {
+  s = s || { lotes: [] }; const u = (s.lotes || [])[s.lotes.length - 1], col = u ? (u.semaforo || 'Verde') : 'Verde';
+  const frase = { Verde: 'Puedes seguir', Amarillo: 'Pausa y cambia el mensaje', Rojo: 'Deja de mandar' }[col] || col;
+  const color = col === 'Rojo' ? 'var(--rojo)' : col === 'Amarillo' ? 'var(--amb)' : 'var(--v)';
+  const ent = u ? (Number(u.entregados) || 0) : 0, env = u ? (Number(u.enviados) || 0) : 0, si = u ? (Number(u.si) || 0) : 0, baja = u ? (Number(u.baja) || 0) : 0;
+  return `<div class="caja" id="semf" style="margin-bottom:12px"><div style="display:flex;gap:14px;align-items:center">
+    <div style="width:54px;height:54px;border-radius:50%;background:${color};display:grid;place-items:center;color:#fff;font-size:24px;flex:none;box-shadow:0 0 0 6px color-mix(in srgb,${color} 20%,transparent)">${col === 'Verde' ? '✓' : '!'}</div>
+    <div style="flex:1;min-width:0"><div style="font-size:12px;color:var(--tx2);font-weight:600">SEMÁFORO · ${u ? 'LOTE ' + esc(u.lote) + ' · ' + env + ' CONTACTOS' : 'SIN LOTES'} <span class="vivo">● en vivo</span></div><div style="font-size:19px;font-weight:700;color:${color}">${esc(col)}: ${esc(frase)}</div></div></div>
+    ${u ? `<div class="grid3" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px"><div class="dato" style="box-shadow:none;background:var(--bg)"><span>Entregados</span><b>${ent}<small style="font-size:12px;color:var(--tx2)"> de ${env}</small></b></div><div class="dato" style="box-shadow:none;background:var(--bg)"><span>Dijeron sí</span><b style="color:var(--v)">${si}</b></div><div class="dato" style="box-shadow:none;background:var(--bg)"><span>Baja / bloqueo</span><b style="color:var(--rojo)">${baja}</b></div><div class="dato" style="box-shadow:none;background:var(--bg)"><span>Sin respuesta</span><b>${Math.max(0, ent - si - baja)}</b></div></div>` : ''}
+    ${compacto ? '' : `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 16px;margin-top:12px;font-size:13.5px">
+      <div>Calidad del número: <b>${esc(calidadTxt(s.calidadMeta))}</b></div><div>Plantilla: <b>${esc(plantillaTxt(s.estadoPlantilla))}</b></div><div>Tope diario: <b>${s.tope || 250}</b></div>
+      ${s.gasto ? `<div>Gasto de WhatsApp (${esc(s.gasto.mes || 'este mes')}): <b>$${Number(s.gasto.conIva || 0).toFixed(2)}</b> con IVA · ${s.gasto.plantillas || 0} cobrados${s.gasto.gratis ? ' · ' + s.gasto.gratis + ' gratis' : ''}</div>` : ''}</div>
+      <p class="ex" style="margin:10px 0 0">Verde: 0 a 1 baja o bloqueo, seguir · Amarillo: 2, pausar y cambiar mensaje · Rojo: 3 o más o Meta marca la plantilla, parar.</p>`}
+  </div>`;
+}
+let SEM_TIMER = null;
+function semaforoVivo() {
+  clearInterval(SEM_TIMER);
+  SEM_TIMER = setInterval(async () => {
+    if (S.vista !== 'campanas' || document.hidden || !['resumen', 'wa'].includes(CP.sub)) return;
+    try { const s = desempaca(await api('semaforo')); CP.semaforo = s; const el = $('#semf'); if (el) { const n = document.createElement('div'); n.innerHTML = semaforoHtml(s, CP.sub === 'resumen'); el.replaceWith(n.firstElementChild); } } catch (e) {}
+  }, 20000);
 }
 
 // ------------------------------------------------------------------ MÁS
