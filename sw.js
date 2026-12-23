@@ -1,6 +1,6 @@
 /* Space Chat — service worker: siempre intenta la versión más nueva; si no hay internet (o tarda mucho), abre con lo guardado. También muestra notificaciones. */
-var CACHE = 'space-chat-v49';  // 18 dic: fase cero como plantilla de seguimiento
-var ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+var CACHE = 'space-chat-v50';  // 23 dic: versión nueva en index.html, la de antes en anterior.html
+var ARCHIVOS = ['./', 'index.html', 'anterior.html', 'styles.css', 'app.js', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARCHIVOS); }));
