@@ -187,6 +187,17 @@ main.lleno{overflow:hidden}
 .filtros{display:flex;gap:6px;margin-top:8px;overflow-x:auto;scrollbar-width:none}
 .filtros::-webkit-scrollbar{display:none}
 .clista .ls{flex:1;overflow-y:auto}
+.fch{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-y}
+.fch.pres{transform:scale(.97);transition:transform .35s;background:var(--card)}
+.peek{position:fixed;inset:0;z-index:45;background:rgba(8,18,14,.42);-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:calc(18px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom));animation:fo .15s}
+.peek .pc{width:min(430px,100%);max-height:62vh;background:var(--bg);border-radius:20px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(0,0,0,.35);animation:pk .22s cubic-bezier(.2,.9,.3,1.15)}
+@keyframes pk{from{transform:scale(.86);opacity:.3}}
+.peek .ph{display:flex;gap:10px;align-items:center;padding:11px 14px;background:var(--card);border-bottom:1px solid var(--ln);width:100%;border-width:0 0 1px;text-align:left}
+.peek .ph .av{width:40px;height:40px;border-radius:50%;font-size:14px}.peek .ph b{display:block}.peek .ph span{font-size:12.5px;color:var(--tx2)}
+.peek .msgs{min-height:190px;overscroll-behavior:contain}
+.peek .pm{width:min(430px,100%);background:var(--card);border-radius:16px;overflow:hidden;animation:pk .24s cubic-bezier(.2,.9,.3,1.1)}
+.peek .pm button{display:flex;width:100%;gap:12px;align-items:center;padding:13px 16px;border:0;border-top:1px solid var(--ln);background:none;font-weight:600;font-size:15px;text-align:left}.peek .pm button:first-child{border-top:0}
+@media (prefers-reduced-motion:reduce){.peek,.peek .pc,.peek .pm{animation:none}}
 .fch{display:flex;gap:11px;padding:11px 14px;border-bottom:1px solid var(--ln);cursor:pointer;align-items:center}
 .fch:hover{background:color-mix(in srgb,var(--vs) 50%,transparent)}
 .fch.sel{background:var(--vs)}
@@ -1313,7 +1324,35 @@ function pintaListaCh() {
   const el = $('#cls'); if (!el) return;
   const l = chatsFiltrados();
   el.innerHTML = (CH.filtro === 'Todos' && !CH.q ? filaEquipo() : '') + (l.length ? l.slice(0, CH.mostrar).map(filaCh).join('') + (l.length > CH.mostrar ? '<div class="mas">Baja para ver más…</div>' : '') : `<div class="vacio">${CH.q ? 'No hay chats con «' + esc(CH.q) + '».' : 'No hay chats con ese filtro.'}</div>`);
-  el.querySelectorAll('.fch').forEach(f => f.onclick = () => abrirChat(f.dataset.tel));
+  el.querySelectorAll('.fch').forEach(f => f.onclick = () => { if (Date.now() - PK.fin > 600) abrirChat(f.dataset.tel); });
+}
+// ---- Vistazo: dejar presionado un chat (o clic derecho en la compu) enseña sus últimos mensajes sin abrirlo ni marcarlo como leído.
+const PK = { fin: 0, t: null, x: 0, y: 0, el: null, abierto: false };
+function pkSuelta() { clearTimeout(PK.t); PK.t = null; if (PK.el) PK.el.classList.remove('pres'); PK.el = null; }
+document.addEventListener('touchstart', e => {
+  pkSuelta(); PK.abierto = false; const f = e.target.closest && e.target.closest('.fch'); if (!f || e.touches.length > 1 || f.dataset.tel === 'equipo') return;
+  PK.x = e.touches[0].clientX; PK.y = e.touches[0].clientY; PK.el = f; const tel = f.dataset.tel; setTimeout(() => { if (PK.el === f) f.classList.add('pres'); }, 130);
+  PK.t = setTimeout(() => { pkSuelta(); PK.abierto = true; PK.fin = Date.now(); if (navigator.vibrate) navigator.vibrate(12); vistazo(tel); }, 420);
+}, { passive: true });
+document.addEventListener('touchmove', e => { if (PK.t && (Math.abs(e.touches[0].clientX - PK.x) > 9 || Math.abs(e.touches[0].clientY - PK.y) > 9)) pkSuelta(); }, { passive: true });
+document.addEventListener('touchend', e => { pkSuelta(); if (PK.abierto) { PK.abierto = false; PK.fin = Date.now(); if (e.cancelable) e.preventDefault(); } }, { passive: false });
+document.addEventListener('touchcancel', pkSuelta, { passive: true });
+document.addEventListener('contextmenu', e => { const f = e.target.closest && e.target.closest('.fch'); if (!f) return; e.preventDefault(); if (f.dataset.tel !== 'equipo' && !document.querySelector('.peek')) vistazo(f.dataset.tel); });
+function vistazo(tel) {
+  const c = contactoCh(tel); if (!c) return; document.querySelectorAll('.peek').forEach(x => x.remove());
+  const d = document.createElement('div'), baja = c.etapa === 'BAJA'; d.className = 'peek';
+  d.innerHTML = `<div class="pc"><button class="ph" data-p="abrir"><div class="av" data-fid="${esc(c.id || '')}">${esc(ini(nombreC(c)))}</div><div style="min-width:0"><b>${esc(nombreC(c))}</b><span>${esc([c.especialidad, c.etapa].filter(Boolean).join(' · '))}</span></div></button><div class="msgs"></div></div>
+    <div class="pm"><button data-p="abrir">💬 Abrir chat</button>${c.id ? '<button data-p="ficha">👤 Ver ficha</button>' : ''}${c.id && !baja ? '<button data-p="cita">📅 Agendar o cambiar cita</button>' : ''}${baja ? '' : `<button data-p="marco">${pausaC(c) ? '▶ Activar a Marco' : '⏸ Pausar a Marco'}</button>`}</div>`;
+  document.body.appendChild(d); if (typeof pintarFotos === 'function') pintarFotos();
+  const cerrar = () => { d.remove(); removeEventListener('keydown', esc2); }, esc2 = e => { if (e.key === 'Escape') cerrar(); }; addEventListener('keydown', esc2);
+  const pon = l => { const m = $('.msgs', d); if (!d.isConnected) return; let dia = ''; m.innerHTML = l.length ? l.slice(-25).map((x, i) => { const ms = msDe(x.hora), t = ms ? new Date(ms).toDateString() : ''; let o = ''; if (t !== dia) { dia = t; const f = new Date(ms); o = ms ? `<div class="dia2">${fechaBonita(f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0') + '-' + String(f.getDate()).padStart(2, '0'))}</div>` : ''; } return o + burbujaCh(x, i); }).join('') : '<div class="cvacio">Sin mensajes todavía.</div>'; m.querySelectorAll('.reint').forEach(x => x.remove()); m.querySelectorAll('[data-verm]').forEach(b => b.onclick = () => { const g = b.closest('.gl'); g.classList.toggle('abierto'); b.textContent = g.classList.contains('abierto') ? 'Ver menos' : 'Ver completo'; }); m.scrollTop = m.scrollHeight; cargarMediosCh(m); };
+  const cv = CH.convs[tel]; if (cv) pon(cv.mensajes); else $('.msgs', d).innerHTML = '<div class="esq" style="height:44px;width:70%"></div><div class="esq" style="height:44px;width:60%;align-self:flex-end;margin-top:8px"></div><div class="esq" style="height:44px;width:75%;margin-top:8px"></div>';
+  api('conversacion', tel, true).then(r => { r = desempaca(r) || {}; const l = r.mensajes || []; if (!cv || JSON.stringify(l.map(x => [x.hora, x.estado])) !== JSON.stringify(cv.mensajes.map(x => [x.hora, x.estado]))) pon(l); }).catch(e => { if (!cv && d.isConnected) $('.msgs', d).innerHTML = `<div class="cvacio">⚠️ ${esc(e.message)}</div>`; });
+  d.onclick = e => {
+    if (Date.now() - PK.fin < 350) return; const b = e.target.closest('[data-p]'); if (!b) { if (e.target === d) cerrar(); return; }
+    cerrar(); ({ abrir: () => abrirChat(tel), ficha: () => abrirFicha('medica', c.id), cita: () => formCita({ id: String(c.id) }),
+      marco: () => pausaC(c) ? api('retomarMarco', c.telefono || c.id).then(() => { ponPausa(tel, ''); pintaListaCh(); toast('Marco vuelve a atender a ' + nombreC(c)); }).catch(er => toast('⚠️ ' + er.message)) : pedirPausaCh(c, tel) })[b.dataset.p]();
+  };
 }
 async function sincChats() {
   if (CH.sincronizando) { CH.pend = true; return CH.sincronizando; }
