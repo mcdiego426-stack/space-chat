@@ -333,6 +333,7 @@ html.app .ccab{padding-top:calc(env(safe-area-inset-top) + 14px)!important}
 #toast.si button{pointer-events:auto}
 .hf{align-items:center}.hf>.chk{align-self:flex-start}.hf>.btn{flex:none;padding:9px 12px;font-size:13.5px}
 .hn{font-size:15.5px;text-align:left}.hm{font-size:14.5px;margin-top:2px;overflow-wrap:anywhere}.ho{font-size:12.5px;color:var(--tx2);margin-top:3px;overflow-wrap:anywhere}
+.hh{font-size:16px;min-width:46px;font-variant-numeric:tabular-nums;align-self:flex-start}
 .hed{border:0;background:none;padding:0;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}
 #toast.si{opacity:1;transform:translate(-50%,0)}
 @media (min-width:900px){nav.tabs{position:static} .kpis{max-width:680px}}
@@ -592,6 +593,7 @@ function pintaHoy(d) {
     <button class="kpi" data-ir="Cita"><b>${c.citas || 0}</b><span>Con cita</span></button>
     <button class="kpi" data-ir="Apartado"><b>${(c.apartados || 0) + (c.vendidos || 0)}</b><span>Apartados</span></button>
   </div>
+  ${(d.citasHoy || []).length ? `<h3>Citas de hoy<span class="n">${d.citasHoy.length}</span></h3><div class="lst">${d.citasHoy.map(c => { const ya = c.fin < new Date().toTimeString().slice(0, 5); return `<div class="it hf" style="${ya ? 'opacity:.6' : ''}"><b class="hh">${esc(c.hora)}</b><div class="cu">${c.id ? `<button class="lk hn" data-f="${esc(c.id)}" data-fp="medica">${esc(c.nombre)}</button>` : `<div class="hm"><b>${esc(c.titulo)}</b></div>`}<div class="ho">${esc(c.tipo)}${c.tipo === 'Presencial' && c.lugar ? ' · ' + esc(c.lugar) : ''}${ya ? ' · ya pasó' : ''}</div></div>${c.telefono ? `<button class="btn sec" data-chat="${esc(c.telefono)}">Chat</button>` : ''}</div>`; }).join('')}</div>` : ''}${d.citasAviso ? `<p class="ex" style="color:var(--rojo)">⚠️ ${esc(d.citasAviso)}</p>` : ''}
   <p style="color:var(--tx2);font-size:14px;margin:14px 2px 0">${tot ? `<b style="color:var(--tx)">${tot}</b> ${tot > 1 ? 'doctores o pendientes' : 'pendiente'} por atender${tot > 10 ? '. Empieza por los primeros' : ''}` : '🎉 Nada pendiente para hoy'}${d.hechasHoy ? ` · ya hiciste ${d.hechasHoy}` : ''}.</p>
   <div class="filtros" style="margin:12px 0 0">${[['todos', 'Todos'], ['diego', 'Diego'], ['humberto', 'Beto']].map(([k, t]) => `<button class="chip ${HOYV.quien === k ? 'on' : ''}" data-hq="${k}">${t} · ${cu(k)}</button>`).join('')}</div>
   <h3>${HOYV.todos || L.length <= 10 ? 'Por atender' : 'Los 10 más urgentes'}</h3>
