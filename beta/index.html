@@ -333,6 +333,17 @@ html.app .ccab{padding-top:calc(env(safe-area-inset-top) + 14px)!important}
 #toast.si button{pointer-events:auto}
 .hf{align-items:center}.hf>.chk{align-self:flex-start}.hf>.btn{flex:none;padding:9px 12px;font-size:13.5px}
 .hn{font-size:15.5px;text-align:left}.hm{font-size:14.5px;margin-top:2px;overflow-wrap:anywhere}.ho{font-size:12.5px;color:var(--tx2);margin-top:3px;overflow-wrap:anywhere}
+.horas{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.horas button{border:1px solid var(--ln);background:none;border-radius:9px;padding:9px 2px;font-size:13.5px;font-weight:600;color:var(--tx)}
+.horas button.on{background:var(--v);border-color:var(--v);color:#fff}
+.horas button.oc{color:var(--tx2);text-decoration:line-through;opacity:.6}.horas button.oc.on{opacity:1;color:#fff;text-decoration:none}
+.horas button:disabled{opacity:.3}
+.fijo{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));background:var(--card);margin:12px -18px calc(-18px - env(safe-area-inset-bottom));padding:4px 18px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--ln);z-index:1}.fijo .pie2{margin-top:10px}
+.cact{background:var(--vs);border-radius:12px;padding:11px 13px;font-size:14px;margin-bottom:4px}
+.cavi{font-size:13.5px;margin:10px 0 0;padding:10px 12px;border-radius:11px;background:var(--ambs);color:var(--amb)}
+.cdia{font-size:13px;color:var(--tx2);margin:8px 2px 0;line-height:1.5}
+.cpaso{display:flex;gap:9px;align-items:flex-start;font-size:14px;margin-top:14px}.cpaso input{width:19px;height:19px;flex:none;margin:1px 0 0;accent-color:var(--v)}
+.h3b{display:flex;align-items:center}.h3b .btn{margin-left:auto;padding:7px 12px;font-size:13px;text-transform:none;letter-spacing:0}
 .hh{font-size:16px;min-width:46px;font-variant-numeric:tabular-nums;align-self:flex-start}
 .hed{border:0;background:none;padding:0;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}
 #toast.si{opacity:1;transform:translate(-50%,0)}
@@ -581,6 +592,13 @@ function filaHoy(g) {
     ${otros.length ? `<div class="ho">También: ${otros.map(o => o.t ? `<button class="hed" data-ed="${esc(o.t.id)}">${esc(o.texto)}</button>` : esc(o.texto)).join(' · ')}</div>` : ''}
     <div class="me"><span class="tag ${et[1]}">${et[0]}</span>${g.cal ? '<span class="tag rojo">🔥 Caliente</span>' : ''}<span class="tag">${g.quien === 'humberto' ? 'Beto' : 'Diego'}</span></div></div>${acc}</div>`;
 }
+function hora12(t) { const [a, b] = String(t || '').split(':').map(Number); return isNaN(a) ? '' : ((a % 12) || 12) + ':' + String(b || 0).padStart(2, '0') + (a < 12 ? ' a. m.' : ' p. m.'); }
+function filaCita(c, hoy) {
+  const ya = hoy && c.fin < new Date().toTimeString().slice(0, 5), emp = hoy && c.hora < new Date().toTimeString().slice(0, 5);
+  return `<div class="it hf" style="${ya ? 'opacity:.6' : ''}"><div class="cu">${c.id ? `<button class="lk hn" data-f="${esc(c.id)}" data-fp="medica">${esc(c.nombre)}</button>` : `<div class="hm"><b>${esc(c.titulo)}</b></div>`}
+    <div class="hm"><b>${hoy ? '' : fechaBonita(c.fecha) + ' · '}${hora12(c.hora)}</b> · ${esc(c.tipo)}${ya ? ' · ya pasó' : emp ? ' · en curso' : ''}</div>${c.tipo === 'Presencial' && c.lugar ? `<div class="ho">${esc(c.lugar)}</div>` : ''}</div>
+    ${c.id && !emp ? `<button class="btn gris" data-ci="${esc(c.id)}">Cambiar</button>` : ''}${c.telefono ? `<button class="btn sec" data-chat="${esc(c.telefono)}">Chat</button>` : ''}</div>`;
+}
 function pintaHoy(d) {
   const c = d.conteos || {}, A = armaHoy(d), cu = q => q === 'todos' ? A.l.length : A.l.filter(g => g.quien === q).length;
   const L = A.l.filter(g => HOYV.quien === 'todos' || g.quien === HOYV.quien), ver = HOYV.todos ? L : L.slice(0, 10), tot = A.l.length;
@@ -593,7 +611,10 @@ function pintaHoy(d) {
     <button class="kpi" data-ir="Cita"><b>${c.citas || 0}</b><span>Con cita</span></button>
     <button class="kpi" data-ir="Apartado"><b>${(c.apartados || 0) + (c.vendidos || 0)}</b><span>Apartados</span></button>
   </div>
-  ${(d.citasHoy || []).length ? `<h3>Citas de hoy<span class="n">${d.citasHoy.length}</span></h3><div class="lst">${d.citasHoy.map(c => { const ya = c.fin < new Date().toTimeString().slice(0, 5); return `<div class="it hf" style="${ya ? 'opacity:.6' : ''}"><b class="hh">${esc(c.hora)}</b><div class="cu">${c.id ? `<button class="lk hn" data-f="${esc(c.id)}" data-fp="medica">${esc(c.nombre)}</button>` : `<div class="hm"><b>${esc(c.titulo)}</b></div>`}<div class="ho">${esc(c.tipo)}${c.tipo === 'Presencial' && c.lugar ? ' · ' + esc(c.lugar) : ''}${ya ? ' · ya pasó' : ''}</div></div>${c.telefono ? `<button class="btn sec" data-chat="${esc(c.telefono)}">Chat</button>` : ''}</div>`; }).join('')}</div>` : ''}${d.citasAviso ? `<p class="ex" style="color:var(--rojo)">⚠️ ${esc(d.citasAviso)}</p>` : ''}
+  <h3 class="h3b">Citas de hoy<span class="n">${(d.citasHoy || []).length}</span><button class="btn sec" id="hcita">＋ Cita</button></h3>
+  <div class="lst">${(d.citasHoy || []).map(c => filaCita(c, true)).join('') || '<div class="vacio">Hoy no tienes citas.</div>'}</div>
+  ${(d.citasProximas || []).length ? `<button class="btn gris" id="hprox" style="width:100%;margin-top:8px">${HOYV.prox ? 'Ocultar las próximas citas' : 'Ver próximas citas · ' + d.citasProximas.length}</button>${HOYV.prox ? `<div class="lst" style="margin-top:8px">${d.citasProximas.map(c => filaCita(c)).join('')}</div>` : ''}` : ''}
+  ${d.citasAviso ? `<p class="ex" style="color:var(--rojo)">⚠️ ${esc(d.citasAviso)}</p>` : ''}
   <p style="color:var(--tx2);font-size:14px;margin:14px 2px 0">${tot ? `<b style="color:var(--tx)">${tot}</b> ${tot > 1 ? 'doctores o pendientes' : 'pendiente'} por atender${tot > 10 ? '. Empieza por los primeros' : ''}` : '🎉 Nada pendiente para hoy'}${d.hechasHoy ? ` · ya hiciste ${d.hechasHoy}` : ''}.</p>
   <div class="filtros" style="margin:12px 0 0">${[['todos', 'Todos'], ['diego', 'Diego'], ['humberto', 'Beto']].map(([k, t]) => `<button class="chip ${HOYV.quien === k ? 'on' : ''}" data-hq="${k}">${t} · ${cu(k)}</button>`).join('')}</div>
   <h3>${HOYV.todos || L.length <= 10 ? 'Por atender' : 'Los 10 más urgentes'}</h3>
@@ -627,6 +648,9 @@ function enganchaHoy() {
   const todas = () => ['vencidas', 'deHoy', 'proximas'].flatMap(k => S.inicio[k]);
   m.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { const t = todas().find(x => x.id === b.dataset.ed); if (t) formTarea(t); });
   m.querySelectorAll('[data-hq]').forEach(b => b.onclick = () => { HOYV.quien = b.dataset.hq; HOYV.todos = false; repintaHoy(); });
+  $('#hcita').onclick = () => formCita();
+  if ($('#hprox')) $('#hprox').onclick = () => { HOYV.prox = !HOYV.prox; repintaHoy(); };
+  m.querySelectorAll('[data-ci]').forEach(b => b.onclick = () => formCita({ id: b.dataset.ci }));
   if ($('#hmas')) $('#hmas').onclick = () => { HOYV.todos = !HOYV.todos; repintaHoy(); };
   if ($('#haut')) $('#haut').onclick = () => { HOYV.auto = !HOYV.auto; repintaHoy(); };
   m.querySelectorAll('.hf > .chk').forEach(b => b.onclick = async () => {
@@ -675,6 +699,102 @@ function formTarea(t, ctx) {
     d.remove(); toast(t.id ? 'Tarea guardada' : '✓ Tarea creada'); refrescar(ctx.alGuardar);
   });
   setTimeout(() => { if (!t.id) $('#tt', d).focus(); }, 250);
+}
+
+// ------------------------------------------------------------------ CITA (agendar, cambiar, cancelar)
+// Usa las mismas funciones que la app normal: calendario de Diego, copia de Beto, etapa y Seguimiento. Nunca le escribe al doctor.
+const HORAS = ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00'];
+const aMin = t => { const [a, b] = String(t).split(':').map(Number); return a * 60 + (b || 0); };
+function formCita(ctx) {
+  ctx = ctx || {};
+  if (!ctx.id) {
+    const b = modal(`<h4>Nueva cita</h4><label class="c">¿Con qué doctor?</label><input class="in" id="cib" placeholder="Nombre, especialidad o teléfono" autocomplete="off"><div id="cir"></div><div class="pie2"><button class="btn gris" id="cix">Cancelar</button></div>`);
+    let tm; const inp = $('#cib', b), res = $('#cir', b); $('#cix', b).onclick = () => b.remove(); setTimeout(() => inp.focus(), 200);
+    inp.oninput = () => { clearTimeout(tm); tm = setTimeout(async () => {
+      const t = inp.value.trim(); if (t.length < 2) { res.innerHTML = ''; return; }
+      res.innerHTML = '<div class="esq" style="height:52px;margin-top:8px"></div>';
+      let l; try { l = await api('betaBuscar', t); } catch (e) { if (inp.value.trim() === t) res.innerHTML = `<div class="vacio">⚠️ ${esc(e.message)}</div>`; return; }
+      if (inp.value.trim() !== t) return;
+      l = l.filter(x => x.proyecto === 'medica' && x.etapa !== 'BAJA').slice(0, 7);
+      res.innerHTML = l.length ? `<div class="lst" style="margin-top:8px">${l.map(x => `<button class="it" style="width:100%;text-align:left;border-width:1px 0 0;border-style:solid;border-color:var(--ln);background:none" data-s="${esc(x.id)}"><div class="cu"><div class="ti">${esc(x.nombre)}</div><div class="me">${esc([x.sub, x.etapa].filter(Boolean).join(' · '))}</div></div></button>`).join('')}</div>` : '<div class="vacio">No encontré a nadie con eso.</div>';
+      res.querySelectorAll('[data-s]').forEach(x => x.onclick = () => { b.remove(); formCita({ id: x.dataset.s, alGuardar: ctx.alGuardar }); });
+    }, 300); };
+    return;
+  }
+  const d = modal('<h4>Cita</h4>' + '<div class="esq" style="height:52px;margin-top:10px"></div>'.repeat(4) + '<div class="pie2"><button class="btn gris" id="cix">Cancelar</button></div>');
+  $('#cix', d).onclick = () => d.remove();
+  api('betaCitaDatos', ctx.id).then(D => { if (d.isConnected) pintaFormCita(d, D, ctx); }).catch(e => { if (d.isConnected) { $('.cj', d).innerHTML = `<h4>Cita</h4><div class="vacio">⚠️ ${esc(e.message)}</div><div class="pie2"><button class="btn gris" id="cix">Cerrar</button><button class="btn" id="cir2">Reintentar</button></div>`; $('#cix', d).onclick = () => d.remove(); $('#cir2', d).onclick = () => { d.remove(); formCita(ctx); }; } });
+}
+function pintaFormCita(d, D, ctx, elegida) {
+  const doc = D.doctor, ahora = hoyIso() + new Date().toTimeString().slice(0, 5), fut = D.citas.filter(c => c.fecha + c.hora > ahora), act = fut.find(c => c.eventoId === elegida) || fut[0] || null;
+  const suelta = !act && D.citaCuando && D.citaCuando.slice(0, 10) + D.citaCuando.slice(11, 16) > ahora; // anotada en Seguimiento pero no está en el calendario
+  const man = masDias(1), st = { fecha: act ? act.fecha : man, hora: act ? act.hora : '', tipo: act ? act.tipo : 'Presencial' };
+  $('.cj', d).innerHTML = `<h4>${act ? 'Cambiar cita' : 'Agendar cita'}</h4><div style="font-weight:600;margin:-6px 0 10px">${esc(doc.nombre)}</div>
+    ${act ? `<div class="cact">📅 Está para el <b>${esc(fechaLarga(act.fecha))}, ${hora12(act.hora)}</b> · ${esc(act.tipo)}</div>` : ''}
+    ${fut.length > 1 ? `<div class="cavi">Tiene ${fut.length} citas en el calendario. Elige cuál: ${fut.map(c => `<button class="lk" data-el="${esc(c.eventoId)}" style="margin-right:10px;${c === act ? 'text-decoration:underline' : ''}">${esc(fechaBonita(c.fecha))} ${hora12(c.hora)}</button>`).join('')}</div>` : ''}
+    ${suelta ? `<div class="cavi">En Seguimiento dice “${esc(D.citaCuando)}”, pero no la encontré en el calendario. Agéndala aquí para que quede bien.</div>` : ''}
+    <label class="c">Día</label><input class="in" type="date" id="cif" min="${hoyIso()}" value="${st.fecha}">
+    <div class="rapidas">${[0, 1, 2, 3, 4, 5, 6].map(n => { const f = masDias(n), s = n === 0 ? 'Hoy' : n === 1 ? 'Mañana' : new Date(f + 'T12:00').toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric' }); return `<button data-cd="${f}">${s}</button>`; }).join('')}</div>
+    <div class="cdia" id="cid"></div>
+    <label class="c">Hora</label><div class="horas" id="cih"></div>
+    <label class="c">Otra hora</label><input class="in" type="time" id="cit" step="900" value="${st.hora}">
+    <label class="c">Tipo</label><div class="segm" id="cik">${['Presencial', 'Videollamada', 'Llamada'].map(t => `<button data-k="${t}" class="${t === st.tipo ? 'on' : ''}">${t}</button>`).join('')}</div>
+    ${!act && D.proximoPaso ? `<label class="cpaso"><input type="checkbox" id="cip" checked><span>Dar por hecho su siguiente paso: <b>${esc(D.proximoPaso.slice(0, 120))}</b></span></label>` : ''}
+    <p class="cdia">No se le manda mensaje al doctor. Al terminar puedes avisarle tú.</p>
+    ${act || suelta ? '<button class="btn peligro" id="cic" style="width:100%;margin-top:12px">Cancelar esta cita</button>' : ''}
+    <div class="fijo"><div id="cia"></div><div class="pie2"><button class="btn gris" id="cix">Cerrar</button><button class="btn" id="cig"></button></div></div>`;
+  const dur = () => st.tipo === 'Presencial' ? 60 : 30, mia = c => act && c.eventoId === act.eventoId;
+  const choca = h => { const a = aMin(h), b = a + dur(), x = l => l.find(c => c.fecha === st.fecha && !mia(c) && aMin(c.hora) < b && aMin(c.fin) > a); const c = x(D.agenda); return c ? 'la cita con ' + c.nombre + ' (' + hora12(c.hora) + ')' : (o => o ? 'otra cosa en tu calendario (' + hora12(o.hora) + ' a ' + hora12(o.fin) + ')' : '')(x(D.ocupado)); };
+  const pasado = h => st.fecha + h <= hoyIso() + new Date().toTimeString().slice(0, 5);
+  const pinta = () => {
+    d.querySelectorAll('[data-cd]').forEach(b => { const on = b.dataset.cd === st.fecha; b.style.background = on ? 'var(--v)' : ''; b.style.color = on ? '#fff' : ''; });
+    const l = D.agenda.filter(c => c.fecha === st.fecha && !mia(c));
+    $('#cid', d).innerHTML = !st.fecha ? '' : l.length ? `<b>${esc(fechaBonita(st.fecha))} ya tienes:</b> ${l.map(c => hora12(c.hora) + ' ' + esc(c.nombre)).join(' · ')}` : `${esc(fechaBonita(st.fecha))}: sin otras citas.`;
+    $('#cih', d).innerHTML = HORAS.map(h => { const o = st.fecha && choca(h); return `<button data-h="${h}" class="${h === st.hora ? 'on' : ''} ${o ? 'oc' : ''}" ${st.fecha && pasado(h) ? 'disabled' : ''} title="${o ? 'Ocupado: ' + esc(o) : ''}">${hora12(h).replace(':00', '').replace(/\. /g, '.')}</button>`; }).join('');
+    $('#cih', d).querySelectorAll('button').forEach(b => b.onclick = () => { st.hora = b.dataset.h; $('#cit', d).value = st.hora; pinta(); });
+    const c = st.fecha && st.hora && choca(st.hora), p = st.fecha && st.hora && pasado(st.hora);
+    $('#cia', d).innerHTML = p ? '<div class="cavi">Esa hora ya pasó.</div>' : c ? `<div class="cavi">⚠️ A esa hora ya tienes ${esc(c)}.</div>` : '';
+    const g = $('#cig', d), igual = act && st.fecha === act.fecha && st.hora === act.hora && st.tipo === act.tipo;
+    g.textContent = c && !p && !igual ? (act ? 'Mover de todos modos' : 'Agendar de todos modos') : act ? 'Guardar cambio' : 'Agendar'; g.disabled = !st.fecha || !st.hora || !!p || !!igual;
+  };
+  $('#cif', d).onchange = e => { st.fecha = e.target.value; pinta(); };
+  $('#cit', d).oninput = e => { st.hora = e.target.value.slice(0, 5); pinta(); };
+  d.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => { st.fecha = b.dataset.cd; $('#cif', d).value = st.fecha; pinta(); });
+  d.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { st.tipo = b.dataset.k; d.querySelectorAll('[data-k]').forEach(x => x.classList.toggle('on', x === b)); pinta(); });
+  d.querySelectorAll('[data-el]').forEach(b => b.onclick = () => pintaFormCita(d, D, ctx, b.dataset.el));
+  $('#cix', d).onclick = () => d.remove(); pinta();
+  const listo = () => { S.embudo = {}; MEM.poner('embudo', S.embudo); refrescar(ctx.alGuardar); if (S.vista === 'embudo') vistaEmbudo(); sincChats(); };
+  // Mientras guarda no se puede cerrar tocando afuera, para no picarle dos veces.
+  const ocupado = async (btn, fn) => { const f = d.onclick, bs = [...d.querySelectorAll('.pie2 .btn,#cic')].filter(x => x !== btn && !x.disabled); d.onclick = null; bs.forEach(x => x.disabled = true); try { await cargando(btn, fn); } catch (e) { bs.forEach(x => x.disabled = false); d.onclick = f; } };
+  $('#cig', d).onclick = e => ocupado(e.currentTarget, async () => {
+    const r = await api('betaCita', { accion: act ? 'cambiar' : 'agendar', id: doc.id, eventoId: act ? act.eventoId : '', fecha: st.fecha, hora: st.hora, tipo: st.tipo, pasoHecho: !!($('#cip', d) && $('#cip', d).checked) });
+    listo(); finCita(d, doc, st, r, act);
+  });
+  if ($('#cic', d)) $('#cic', d).onclick = () => {
+    const c = modal(`<h4>¿Cancelar la cita de ${esc(doc.nombre)}?</h4><p style="color:var(--tx2);font-size:14px;margin-top:-6px">${act ? 'Se borra de tu calendario y del de Beto si está ahí. ' : ''}El doctor regresa a Interesado y te queda “Reagendar cita” para mañana. No se le manda mensaje.</p><div class="pie2"><button class="btn gris" id="ccn">No, dejarla</button><button class="btn peligro" id="ccs">Sí, cancelarla</button></div>`);
+    $('#ccn', c).onclick = () => c.remove();
+    $('#ccs', c).onclick = e => cargando(e.currentTarget, async () => { c.onclick = null; $('#ccn', c).disabled = true; try { await api('betaCita', { accion: 'cancelar', id: doc.id, eventoId: act ? act.eventoId : '' }); } catch (er) { c.remove(); throw er; } c.remove(); d.remove(); toast('Cita cancelada'); listo(); }).catch(() => {});
+  };
+}
+function fechaLarga(f) { return new Date(f + 'T12:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', ''); }
+function finCita(d, doc, st, r, antes) {
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  if (r.fallo) {
+    $('.cj', d).innerHTML = `<h4>⚠️ Falta un paso</h4><p style="font-size:15px">La cita quedó anotada en la ficha, pero <b>no quedó en el calendario</b>.</p><p class="cdia">${esc(r.fallo)}</p><div class="pie2"><button class="btn gris" id="cix">Cerrar</button><button class="btn" id="cir2">Intentar otra vez</button></div>`;
+    $('#cix', d).onclick = () => d.remove(); $('#cir2', d).onclick = () => { d.remove(); formCita({ id: doc.id }); }; return;
+  }
+  const c = contactoCh(doc.telefono), resto = c && ventanaRestante(c), cuando = fechaLarga(st.fecha) + ' a las ' + hora12(st.hora), lugar = st.tipo === 'Presencial' && r.cita && r.cita.lugar ? ' en ' + r.cita.lugar : '';
+  const como = st.tipo === 'Presencial' ? 'presencial' + lugar : st.tipo === 'Videollamada' ? 'por videollamada' : 'por llamada';
+  const txt = [doc.titulo, doc.apellido].filter(Boolean).join(' ') + (antes ? ', su cita de Médica Country quedó para el ' : ', le confirmo su cita de Médica Country: ') + cuando + ', ' + como + '. ¿Le queda bien?';
+  $('.cj', d).innerHTML = `<h4>✓ ${antes ? 'Cita cambiada' : 'Cita agendada'}</h4><div class="cact"><b>${esc(doc.nombre)}</b><br>${esc(cuando)} · ${esc(st.tipo)}${lugar ? '<br><span style="color:var(--tx2)">' + esc(r.cita.lugar) + '</span>' : ''}</div>
+    <p class="cdia">Ya está en el calendario. ${resto ? 'Al doctor todavía no se le ha avisado.' : 'Al doctor no se le ha avisado: por WhatsApp solo se le puede mandar plantilla, porque pasaron más de 24 h desde su último mensaje.'}</p>
+    <div class="pie2"><button class="btn ${resto ? 'gris' : ''}" id="cix">Listo</button>${resto ? '<button class="btn" id="cim">Preparar mensaje</button>' : ''}</div>`;
+  $('#cix', d).onclick = () => d.remove();
+  if ($('#cim', d)) $('#cim', d).onclick = () => {
+    d.remove(); document.querySelectorAll('.hoja').forEach(x => x.querySelector('.x').click());
+    const tel = c.telefono; CH.borr = CH.borr || {}; const b = (CH.borr[tel] || '').trim(); CH.borr[tel] = b ? b + '\n' + txt : txt; CH.canal[tel] = 'wa';
+    cerrarConvCel(); CH.tel = tel; ir('chats'); setTimeout(() => { abrirChat(tel); toast('Revisa el mensaje y mándalo tú'); }, 30);
+  };
 }
 function refrescar(extra) { if (extra) extra(); if (S.vista === 'hoy') vistaHoy(true); else api('betaInicio').then(r => S.inicio = r).catch(() => {}); }
 
@@ -748,7 +868,7 @@ async function moverA(id, de, a) {
   const t = i >= 0 ? cDe.tarjetas.splice(i, 1)[0] : null; cDe.n--; cA.n++;
   if (t) { t.etapa = a; if (!(d.soloConteo || []).includes(a)) cA.tarjetas.unshift(t); if (t.valor || proyectoActual().valor) { const v = t.valor || proyectoActual().valor; cDe.valor -= v; cA.valor += v; } }
   $('#main').innerHTML = pintaEmbudo(d); enganchaEmbudo();
-  try { await api('betaMover', p, id, a); toast('✓ ' + (t ? t.nombre : 'Contacto') + ' → ' + a); MEM.poner('embudo', S.embudo); }
+  try { await api('betaMover', p, id, a); toast('✓ ' + (t ? t.nombre : 'Contacto') + ' → ' + a); MEM.poner('embudo', S.embudo); if (a === 'Cita' && p === 'medica') formCita({ id }); }
   catch (e) { toast('⚠️ No se movió: ' + e.message); vistaEmbudo(); }
 }
 
@@ -778,12 +898,12 @@ function pintaFicha(h, f, recargar, cerrar) {
   $('.pan', h).innerHTML = `<div class="fcab"><button class="x" aria-label="Cerrar">×</button>
     <div class="fila"><button class="avx" id="ffoto" title="Cambiar foto"><div class="av" data-fid="${esc(c.id)}" style="border-radius:50%">${esc(ini(c.nombre))}</div><span class="lap">✎</span></button><div style="min-width:0"><div class="nm">${esc(c.nombre)}</div><div class="sb">${esc([c.especialidad, c.ciudad, c.cargo, c.empresa].filter(Boolean).join(' · ') || (c.proyectoNombre || ''))}</div></div></div>
     <div class="acc"><select class="sel" id="fe">${etapas.map(e => `<option ${e === c.etapa ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select>
-      <button class="btn" id="fta">＋ Tarea</button><button class="btn sec" id="fno">✎ Nota</button>
+      <button class="btn" id="fta">＋ Tarea</button>${med && c.etapa !== 'BAJA' ? `<button class="btn sec" id="fci">📅 Cita</button>` : ''}<button class="btn sec" id="fno">✎ Nota</button>
       ${c.telefono ? `<a class="btn sec" href="tel:+${esc(c.telefono)}">📞 Llamar</a>` : ''}
       ${med && c.telefono ? `<button class="btn sec" id="fchat">💬 Chat</button>` : ''}</div></div>
   <div class="sec2">
     ${f.tareas.length ? `<h3>Tareas pendientes<span class="n">${f.tareas.length}</span></h3><div class="lst">${f.tareas.map(itTarea).join('')}</div>` : ''}
-    ${med && (s.proximoPaso || s.citaCuando) ? `<h3>Seguimiento</h3><div class="caja"><dl class="dl">${s.proximoPaso ? `<dt>Próximo paso</dt><dd>${esc(s.proximoPaso)}${s.fechaProxima ? ` <span class="tag ${s.fechaProxima < hoyIso() ? 'rojo' : ''}">${fechaBonita(s.fechaProxima)}</span>` : ''}</dd>` : ''}${s.citaCuando ? `<dt>Cita</dt><dd>${esc(s.citaCuando)}</dd>` : ''}${s.prioridad ? `<dt>Prioridad</dt><dd>${esc(s.prioridad)}</dd>` : ''}</dl></div>` : ''}
+    ${med && (s.proximoPaso || s.citaCuando) ? `<h3>Seguimiento</h3><div class="caja"><dl class="dl">${s.proximoPaso ? `<dt>Próximo paso</dt><dd>${esc(s.proximoPaso)}${s.fechaProxima ? ` <span class="tag ${s.fechaProxima < hoyIso() ? 'rojo' : ''}">${fechaBonita(s.fechaProxima)}</span>` : ''}</dd>` : ''}${s.citaCuando ? `<dt>Cita</dt><dd>${esc(s.citaCuando.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d)/, (x, f, t) => fechaBonita(f) + ', ' + hora12(t)))}</dd>` : ''}${s.prioridad ? `<dt>Prioridad</dt><dd>${esc(s.prioridad)}</dd>` : ''}</dl></div>` : ''}
     <h3>Datos</h3><div class="caja"><dl class="dl">
       ${c.telefono ? `<dt>Teléfono</dt><dd>+${esc(c.telefono)}</dd>` : ''}${c.correo ? `<dt>Correo</dt><dd>${esc(c.correo)}</dd>` : ''}
       ${med ? `<dt>ID</dt><dd>${esc(c.id)}</dd>${c.lote ? `<dt>Lote</dt><dd>${esc(c.lote)}</dd>` : ''}${c.asesor ? `<dt>Asesor</dt><dd>${esc(c.asesor === 'humberto' ? 'Humberto' : 'Diego')}</dd>` : ''}${c.marcoPausa ? '<dt>Marco</dt><dd>En pausa con este doctor</dd>' : ''}` : `<dt>Proyecto</dt><dd>${esc(c.proyectoNombre)}</dd>${c.valor ? `<dt>Valor</dt><dd>${dinero(c.valor)}</dd>` : ''}`}
@@ -797,10 +917,11 @@ function pintaFicha(h, f, recargar, cerrar) {
     const a = e.target.value, de = c.etapa;
     if (/^(BAJA|Perdido)$/.test(a) && !confirm('¿Mover a ' + a + '?')) { e.target.value = de; return; }
     e.target.disabled = true;
-    try { await api('betaMover', c.proyecto, c.id, a); toast('✓ Ahora está en ' + a); S.embudo = {}; await recargar(); if (S.vista === 'embudo') vistaEmbudo(); }
+    try { await api('betaMover', c.proyecto, c.id, a); toast('✓ Ahora está en ' + a); S.embudo = {}; await recargar(); if (S.vista === 'embudo') vistaEmbudo(); if (a === 'Cita' && med) formCita({ id: c.id, alGuardar: recargar }); }
     catch (er) { toast('⚠️ ' + er.message); e.target.value = de; e.target.disabled = false; }
   };
   if ($('#fchat', h)) $('#fchat', h).onclick = () => { cerrar(); CH.tel = c.telefono; ir('chats'); setTimeout(() => abrirChat(c.telefono), 30); };
+  if ($('#fci', h)) $('#fci', h).onclick = () => formCita({ id: c.id, alGuardar: recargar });
   $('#fta', h).onclick = () => formTarea({}, { contacto: c.id, proyecto: c.proyecto, nombre: c.nombre, alGuardar: recargar });
   $('#fno', h).onclick = () => {
     const d = modal(`<h4>Nota para ${esc(c.nombre)}</h4><textarea class="in" id="nt" placeholder="Ej. Le interesa el piso 8, quiere ver financiamiento"></textarea><div class="pie2"><button class="btn gris" id="nx">Cancelar</button><button class="btn" id="ng">Guardar nota</button></div>`);
@@ -1090,7 +1211,7 @@ function pintaConv(inicial) {
   else compo = `<div class="compo" id="compo"><button class="ib" id="cadj" title="Foto o documento">📎</button><textarea id="ctx" rows="1" placeholder="Escribe un mensaje">${esc((CH.borr || {})[tel] || '')}</textarea><button class="ib" id="cmarco" title="Que Marco sugiera la respuesta">✨</button><button class="ib" id="cmic" title="Nota de voz">🎤</button><button class="ib env" id="cenv" title="Enviar" style="display:none">➤</button><input type="file" id="cfile" hidden accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx" multiple></div>`;
   const nCorreo = cv ? cv.mensajes.filter(x => canalM(x) === 'correo').length : 0;
   const mantener = !inicial && $('.msgs', p), abajo = mantener ? (mantener.scrollHeight - mantener.scrollTop - mantener.clientHeight < 140) : true, ytxt = $('#ctx', p) ? $('#ctx', p).value : null, foco = document.activeElement && document.activeElement.id === 'ctx';
-  p.innerHTML = `<div class="ccab">${cel ? '<button class="atras" id="catr" aria-label="Volver">‹</button>' : ''}<button class="avx" id="cfoto" title="Cambiar foto"><div class="av" data-fid="${esc(c.id || '')}">${esc(ini(nombreC(c)))}</div></button><button class="q" id="cfic"><b>${esc(nombreC(c))}</b><span>${esc([c.especialidad, c.etapa].filter(Boolean).join(' · '))}</span></button><button class="btn sec" id="cfic2">Ficha</button></div>
+  p.innerHTML = `<div class="ccab">${cel ? '<button class="atras" id="catr" aria-label="Volver">‹</button>' : ''}<button class="avx" id="cfoto" title="Cambiar foto"><div class="av" data-fid="${esc(c.id || '')}">${esc(ini(nombreC(c)))}</div></button><button class="q" id="cfic"><b>${esc(nombreC(c))}</b><span>${esc([c.especialidad, c.etapa].filter(Boolean).join(' · '))}</span></button>${c.id && !baja ? '<button class="ib" id="ccit" title="Cita" aria-label="Agendar o cambiar cita">📅</button>' : ''}<button class="btn sec" id="cfic2">Ficha</button></div>
     <div class="barra2"><div class="segm"><button data-cn="wa" class="${canal === 'wa' ? 'on' : ''}">WhatsApp</button><button data-cn="correo" class="${canal === 'correo' ? 'on' : ''}">Correo${nCorreo ? ' · ' + nCorreo : ''}</button></div><span style="flex:1"></span>${baja ? '' : pausa ? `<span>⏸ Lo atiende ${esc(pausa === 'humberto' ? 'Beto' : pausa === 'diego' ? 'Diego' : pausa)}</span><button class="btn sec" id="cmar" style="padding:6px 10px;font-size:12.5px">▶ Activar a Marco</button>` : '<span>🤖 Marco atiende</span><button class="btn gris" id="cmar" style="padding:6px 10px;font-size:12.5px">⏸ Pausar</button>'}</div>
     ${aviso}<div class="msgs" id="cmsgs">${cuerpo}</div>${compo}`;
   const ms = $('#cmsgs', p); if (abajo) ms.scrollTop = ms.scrollHeight; else ms.scrollTop = mantener ? mantener.scrollTop : 0;
@@ -1100,7 +1221,7 @@ function pintaConv(inicial) {
 function engConv(p, c, tel) {
   if ($('#catr', p)) $('#catr', p).onclick = () => { cerrarConvCel(); pintaListaCh(); };
   const ficha = () => { if (c.id) abrirFicha('medica', c.id); };
-  $('#cfic', p).onclick = ficha; $('#cfic2', p).onclick = ficha;
+  $('#cfic', p).onclick = ficha; $('#cfic2', p).onclick = ficha; if ($('#ccit', p)) $('#ccit', p).onclick = () => formCita({ id: String(c.id) });
   $('#cfoto', p).onclick = () => { if (c.id) editarFoto(String(c.id), nombreC(c), c.link); };
   p.querySelectorAll('[data-cn]').forEach(b => b.onclick = () => { CH.canal[tel] = b.dataset.cn; pintaConv(true); });
   p.querySelectorAll('[data-verm]').forEach(b => b.onclick = () => { b.closest('.gl').classList.toggle('abierto'); b.textContent = b.closest('.gl').classList.contains('abierto') ? 'Ver menos' : 'Ver completo'; });
