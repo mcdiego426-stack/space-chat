@@ -463,7 +463,55 @@ async function adelantar() {
   }
   guardaChats();
 }
+// ---- Lectura rápida: Hoy, Chats, Embudo y Reportes se leen de Supabase con un pase que da el cerebro (solo lectura, 7 días).
+// Si algo falla o tarda, se usa el cerebro como siempre. Guardar sigue pasando siempre por el cerebro.
+const RAP = {
+  pase: null, apagada: 0, mapa: null, hasta: '',
+  async conPase() {
+    if (!this.pase) try { this.pase = JSON.parse(localStorage.getItem('sc_pase') || 'null'); } catch (e) {}
+    if (this.pase && this.pase.de === (S.ses && S.ses.sesion || '').slice(-12) && Date.parse(this.pase.vence) > Date.now() + 36e5) return this.pase;
+    if (!this.pidiendo) this.pidiendo = apiCerebro('paseLectura').then(r => { if (!r || !r.pase) throw new Error('sin pase'); this.pase = Object.assign(r, { de: (S.ses.sesion || '').slice(-12) }); try { localStorage.setItem('sc_pase', JSON.stringify(this.pase)); } catch (e) {} return this.pase; }).finally(() => { this.pidiendo = null; });
+    return this.pidiendo;
+  },
+  olvidar() { this.pase = null; this.mapa = null; this.hasta = ''; try { localStorage.removeItem('sc_pase'); } catch (e) {} },
+  descansar(min) { this.apagada = Date.now() + min * 6e4; this.mapa = null; this.hasta = ''; },
+  async pedir(cuerpo, otra) {
+    const p = await this.conPase(), corta = new AbortController(), t = setTimeout(() => corta.abort(), 8000);
+    try {
+      const r = await fetch(p.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-pase': p.pase }, body: JSON.stringify(cuerpo), signal: corta.signal });
+      if (r.status === 401 && !otra) { this.olvidar(); return this.pedir(cuerpo, true); }
+      const j = await r.json(); if (!j.ok) throw new Error(j.mensaje || 'Algo falló'); return j.data;
+    } finally { clearTimeout(t); }
+  },
+  // Al abrir un chat hay que marcarlo como leído: eso se guarda en el cerebro, por detrás.
+  leido(conv, tel) { if (conv && conv.contacto && Number(conv.contacto.sinLeer) > 0) { const yaVa = this.avisado === tel && Date.now() - this.cuando < 2e4; conv.contacto.sinLeer = 0; const c = this.mapa && this.mapa.get(String(conv.contacto.id)); if (c) c.sinLeer = 0; if (!yaVa) { this.avisado = tel; this.cuando = Date.now(); apiCerebro('conversacion', tel).catch(() => {}); } } return conv; },
+  async chats(tel) {
+    // La primera vez baja la lista completa; después, solo los chats que cambiaron.
+    let d = await this.pedir({ que: 'chats', desde: this.mapa ? this.hasta : null, tel: tel || '' });
+    if (!this.mapa) this.mapa = new Map();
+    d.chats.forEach(c => this.mapa.set(String(c.id), c));
+    if (this.mapa.size !== d.total) { const e = await this.pedir({ que: 'chats' }); this.mapa = new Map(e.chats.map(c => [String(c.id), c])); d.hasta = e.hasta; }
+    this.hasta = d.hasta ? new Date(Date.parse(d.hasta) - 5000).toISOString() : '';
+    const conv = this.leido(d.conv, tel);
+    return { chats: [...this.mapa.values()].sort((a, b) => a.ultimaHora < b.ultimaHora ? 1 : a.ultimaHora > b.ultimaHora ? -1 : 0), conv };
+  },
+  leer(fn, a) {
+    if (fn === 'betaInicio') return this.pedir({ que: 'inicio' });
+    if (fn === 'betaEmbudo') return this.pedir({ que: 'embudo', proyecto: a[0] || 'medica' });
+    if (fn === 'betaReportes') return this.pedir({ que: 'reportes', proyecto: a[0] || 'medica' });
+    if (fn === 'conversacion') return this.pedir({ que: 'conversacion', tel: telLimpio(a[0]) }).then(c => a[1] ? c : this.leido(c, a[0]));
+    if (fn === 'sincronizar') return this.chats(telLimpio(a[0]));
+  }
+};
+const telLimpio = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 10) d = '52' + d; if (d.length === 13 && d.startsWith('521')) d = '52' + d.slice(3); return d; };
+const RAPIDAS = ['betaInicio', 'betaEmbudo', 'betaReportes', 'conversacion', 'sincronizar'];
 async function apiRed(fn, ...args) {
+  if (!DEMO && RAPIDAS.includes(fn) && Date.now() > RAP.apagada) {
+    try { return await RAP.leer(fn, args); } catch (e) { if (!S.ses) throw e; RAP.descansar(navigator.onLine === false ? 0 : 5); }
+  }
+  return apiCerebro(fn, ...args);
+}
+async function apiCerebro(fn, ...args) {
   if (DEMO) return window.DEMO_API(fn, args);
   const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ fn, args, sesion: S.ses && S.ses.sesion }) });
   const j = await r.json();
@@ -471,6 +519,7 @@ async function apiRed(fn, ...args) {
     if (/sesi[oó]n|inicia|entrar|expir/i.test(j.mensaje || '')) { salir(); throw new Error('Vuelve a entrar.'); }
     throw new Error(j.mensaje || 'Algo falló');
   }
+  if (j.atrasado) RAP.descansar(16); // se guardó, pero Supabase aún no lo tiene: un rato se lee del cerebro
   return j.data;
 }
 async function cargando(btn, fn) {
@@ -479,7 +528,7 @@ async function cargando(btn, fn) {
 }
 
 // ------------------------------------------------------------------ entrada
-function salir() { try { [LS, 'scBetaSesion', 'scBetaFotos', 'sc_version2', 'sc_cache_v2'].forEach(k => localStorage.removeItem(k)); } catch (e) {} MEM.borrar(); clearTimeout(guardaChats.t);
+function salir() { try { [LS, 'scBetaSesion', 'scBetaFotos', 'sc_version2', 'sc_cache_v2'].forEach(k => localStorage.removeItem(k)); } catch (e) {} MEM.borrar(); RAP.olvidar(); clearTimeout(guardaChats.t);
   S.ses = null; S.inicio = S.proyectos = S.reglas = null; S.embudo = {}; S.reportes = {}; CH.lista = []; CH.convs = {}; CH.tel = ''; EQ.l = []; EQ.pend = []; EQ.cargado = EQ.pidioPiloto = false; EQ.piloto = null; MARCOP = {}; S.llam = null; HOYV.quien = ''; CH.cargado = false; LISTOS = { dia: '', k: {} }; HOYV.html = ''; CP.res = CP.correos = CP.semaforo = CP.armado = null;
   document.querySelectorAll('.convcel,.hoja,.modal').forEach(x => x.remove()); pintarLogin(); }
 function pintarLogin(msg) {
@@ -1318,7 +1367,7 @@ function vistaChats() {
   if (CH.cargado) pintaListaCh();
   if (CH.tel && ancho()) abrirChat(CH.tel, true);
   sincChats();
-  clearInterval(CH.timer); CH.timer = setInterval(() => { if (S.vista === 'chats' && !document.hidden) sincChats(); }, 12000);
+  clearInterval(CH.timer); CH.timer = setInterval(() => { if (S.vista === 'chats' && !document.hidden && (RAP.mapa || !(CH.pulso = ((CH.pulso || 0) + 1) % 2))) sincChats(); }, 6000);
 }
 function pintaListaCh() {
   const el = $('#cls'); if (!el) return;
