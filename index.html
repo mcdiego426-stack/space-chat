@@ -1882,18 +1882,39 @@ function vistaMas() {
   </div><p style="margin:18px 2px 0;font-size:13px;color:var(--tx2)">¿Extrañas algo? <a class="lk" href="anterior.html">Abrir la versión anterior</a></p></div>`;
   estadoAvisos(); $('#mavi').onclick = activarAvisos;
   document.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => ir(b.dataset.ir));
-  if (S.inicio && S.inicio.yo === 'diego') { const b = document.createElement('button'); b.id = 'mcon'; b.innerHTML = '🔑<div><b>Conexiones</b><span>Llaves de Supabase y de anuncios de Meta</span></div>'; $('.menu').appendChild(b); b.onclick = formConexiones; }
+  if (S.inicio && S.inicio.yo === 'diego') { const b = document.createElement('button'); b.id = 'mcon'; b.innerHTML = '🔑<div><b>Conexiones</b><span>Llaves de Supabase, anuncios de Meta y puente de WhatsApp</span></div>'; $('.menu').appendChild(b); b.onclick = formConexiones; }
   $('#mdoc').onclick = formDoctor; $('#mimp').onclick = () => $('#mimf').click(); $('#mimf').onchange = e => { const f = e.target.files[0]; e.target.value = ''; importarExcel(f); };
 }
 
 // ------------------------------------------------------------------ CONEXIONES (solo Diego). La llave va directo al cerebro: no se guarda en el aparato ni se vuelve a mostrar.
 const LLAVES = { SUPABASE_LLAVE: ['Supabase', 'Secret key (empieza con sb_secret_)'], META_ADS_TOKEN: ['Anuncios de Meta', 'Token (empieza con EA)'] };
 function formConexiones() {
-  const d = modal(`<h4>Conexiones</h4><p class="cdia" style="margin-top:-8px">Pega la llave aquí. Se prueba antes de guardarla y después ya nadie la puede ver.</p><div id="kl"><div class="esq" style="height:60px;margin-top:10px"></div><div class="esq" style="height:60px;margin-top:10px"></div></div><div class="pie2"><button class="btn gris" id="kc">Cerrar</button></div>`);
-  $('#kc', d).onclick = () => d.remove();
+  const d = modal(`<h4>Conexiones</h4><p class="cdia" style="margin-top:-8px">Pega la llave aquí. Se prueba antes de guardarla y después ya nadie la puede ver.</p><div id="kl"><div class="esq" style="height:60px;margin-top:10px"></div><div class="esq" style="height:60px;margin-top:10px"></div></div><div id="kp"></div><div class="pie2"><button class="btn gris" id="kc">Cerrar</button></div>`);
+  $('#kc', d).onclick = () => d.remove(); puenteEn(d);
   const pinta = e => { $('#kl', d).innerHTML = Object.keys(LLAVES).map(k => `<label class="c">${LLAVES[k][0]} · ${e[k] ? '<span style="color:var(--v)">✓ Conectado</span>' : 'Sin conectar'}</label><div style="display:flex;gap:8px"><input class="in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" data-k="${k}" placeholder="${e[k] ? 'Pega otra para cambiarla' : LLAVES[k][1]}" style="min-width:0"><button class="btn" data-g="${k}">Guardar</button></div>`).join('');
     d.querySelectorAll('[data-g]').forEach(b => b.onclick = () => cargando(b, async () => { const i = d.querySelector(`[data-k="${b.dataset.g}"]`), v = i.value.trim(); if (!v) throw new Error('Pega la llave primero'); const n = await api('llavePoner', b.dataset.g, v); i.value = ''; pinta(n); toast('✓ ' + LLAVES[b.dataset.g][0] + ' conectado'); }).catch(() => {})); };
   api('llavesEstado').then(e => { if (d.isConnected) pinta(e); }).catch(e => { if (d.isConnected) $('#kl', d).innerHTML = `<div class="vacio">⚠️ ${esc(e.message)}</div>`; });
+}
+
+// Clave del puente de WhatsApp: se cambia en tres pasos y mientras tanto el cerebro acepta la vieja y la nueva.
+function puenteEn(d) {
+  const caja = $('#kp', d), paso = (ok, t) => `<div style="display:flex;gap:8px;margin-top:8px;font-size:14px"><span>${ok ? '✅' : '⬜️'}</span><span>${t}</span></div>`;
+  const campo = (t, b) => `<div style="display:flex;gap:8px;margin-top:8px"><input class="in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" id="pv" placeholder="${t}" style="min-width:0"><button class="btn" id="pg">${b}</button></div>`;
+  const pinta = e => {
+    const listo = e.hayNueva && e.cloudflare === 'nueva' && e.mensaje;
+    caja.innerHTML = `<label class="c">Clave del puente de WhatsApp · ${e.hayNueva ? '<span style="color:#B7791F">Cambio en curso</span>' : e.cloudflare === 'actual' ? '<span style="color:var(--v)">✓ Conectado</span>' : '<span style="color:#C53030">No coincide con Cloudflare</span>'}</label>` + (e.hayNueva
+      ? paso(1, 'Nueva guardada en el cerebro. Se aceptan las dos.') + paso(e.cloudflare === 'nueva', e.cloudflare === 'nueva' ? 'Cloudflare ya usa la nueva.' : e.cloudflare === 'otra' ? '<b>Cloudflare tiene una clave que no reconozco.</b> Pega ahí la misma que pusiste aquí.' : 'Falta pegar la misma en Cloudflare.') + paso(e.mensaje, e.mensaje ? 'Ya entró un mensaje con la nueva.' : 'Falta que entre un mensaje de WhatsApp.')
+        + (e.cloudflare === 'nueva' ? '' : campo('¿Te equivocaste? Pega la nueva otra vez', 'Cambiar')) + `<div style="display:flex;gap:8px;margin-top:12px"><button class="btn gris" id="pr">Revisar</button><button class="btn" id="pq" ${listo ? '' : 'disabled style="opacity:.45"'}>Quitar la vieja</button></div>`
+      : campo('Pega la clave nueva (32 letras o más)', 'Guardar'));
+    if ($('#pg', caja)) $('#pg', caja).onclick = ev => cargando(ev.currentTarget, async () => { const i = $('#pv', caja), v = i.value.trim(); if (!v) throw new Error('Pega la clave primero'); const n = await api('puenteNueva', v); i.value = ''; pinta(n); toast('✓ Guardada. Falta Cloudflare.'); }).catch(() => {});
+    if ($('#pr', caja)) $('#pr', caja).onclick = ev => cargando(ev.currentTarget, async () => pinta(await api('puenteEstado'))).catch(() => {});
+    if ($('#pq', caja)) $('#pq', caja).onclick = ev => { if (!confirm('¿Quitar la clave vieja? Ya no se puede regresar a ella.')) return; cargando(ev.currentTarget, async () => {
+      const r = await api('puenteQuitarVieja'), bien = r.nuevaCerebro === 'entra' && r.viejaCerebro === 'rechazada' && r.nuevaPuente === 'entra' && r.viejaPuente === 'rechazada';
+      pinta(await api('puenteEstado')); caja.insertAdjacentHTML('beforeend', `<div style="margin-top:10px;font-size:14px">${bien ? '✅ Listo. La vieja ya no funciona en ningún lado.' : '⚠️ Se quitó, pero revisa: nueva en el cerebro ' + esc(r.nuevaCerebro) + ', vieja en el cerebro ' + esc(r.viejaCerebro) + ', nueva en Cloudflare ' + esc(r.nuevaPuente) + ', vieja en Cloudflare ' + esc(r.viejaPuente) + '.'}</div>`);
+    }).catch(() => {}); };
+  };
+  caja.innerHTML = '<div class="esq" style="height:60px;margin-top:10px"></div>';
+  api('puenteEstado').then(e => { if (d.isConnected) pinta(e); }).catch(e => { if (d.isConnected) caja.innerHTML = `<div class="vacio">⚠️ ${esc(e.message)}</div>`; });
 }
 
 // ------------------------------------------------------------------ AVISOS AL CELULAR (los mismos de la app anterior)
