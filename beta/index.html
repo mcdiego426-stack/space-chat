@@ -330,6 +330,10 @@ html.app .ccab{padding-top:calc(env(safe-area-inset-top) + 14px)!important}
 .actualizando #main::before{opacity:1;animation:pasa 1.1s linear infinite}
 @keyframes pasa{from{background-position:-60% 0}to{background-position:160% 0}}
 #toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translate(-50%,20px);background:#14201B;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;font-weight:500;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:90%;text-align:center}
+#toast.si button{pointer-events:auto}
+.hf{align-items:center}.hf>.chk{align-self:flex-start}.hf>.btn{flex:none;padding:9px 12px;font-size:13.5px}
+.hn{font-size:15.5px;text-align:left}.hm{font-size:14.5px;margin-top:2px;overflow-wrap:anywhere}.ho{font-size:12.5px;color:var(--tx2);margin-top:3px;overflow-wrap:anywhere}
+.hed{border:0;background:none;padding:0;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}
 #toast.si{opacity:1;transform:translate(-50%,0)}
 @media (min-width:900px){nav.tabs{position:static} .kpis{max-width:680px}}
 </style>
@@ -418,7 +422,7 @@ async function recordar() {
     if (m.inicio) { S.inicio = m.inicio; S.proyectos = m.inicio.proyectos; }
     if (m.embudo) S.embudo = m.embudo; if (m.reportes) S.reportes = m.reportes; if (m.reglas) S.reglas = m.reglas;
     if (m.chats && m.chats.length) { CH.lista = m.chats; CH.cargado = true; } if (m.convs) CH.convs = m.convs;
-    if (m.correos) CP.correos = m.correos; if (m.resumen) CP.res = m.resumen;
+    if (m.listos) LISTOS = m.listos; if (m.correos) CP.correos = m.correos; if (m.resumen) CP.res = m.resumen;
   } catch (e) {}
 }
 // Deja listo lo que probablemente abras después: el embudo y los chats más recientes (sin marcarlos como leídos).
@@ -448,7 +452,7 @@ async function cargando(btn, fn) {
 
 // ------------------------------------------------------------------ entrada
 function salir() { try { localStorage.removeItem(LS); localStorage.removeItem('scBetaFotos'); } catch (e) {} MEM.borrar(); clearTimeout(guardaChats.t);
-  S.ses = null; S.inicio = S.proyectos = S.reglas = null; S.embudo = {}; S.reportes = {}; CH.lista = []; CH.convs = {}; CH.tel = ''; CH.cargado = false; CP.res = CP.correos = CP.semaforo = CP.armado = null;
+  S.ses = null; S.inicio = S.proyectos = S.reglas = null; S.embudo = {}; S.reportes = {}; CH.lista = []; CH.convs = {}; CH.tel = ''; CH.cargado = false; LISTOS = { dia: '', k: {} }; HOYV.html = ''; CP.res = CP.correos = CP.semaforo = CP.armado = null;
   document.querySelectorAll('.convcel,.hoja,.modal').forEach(x => x.remove()); pintarLogin(); }
 function pintarLogin(msg) {
   $('#app').innerHTML = `<div class="login"><div class="cj"><div class="logo" role="img" aria-label="Space Chat"></div><h2>Space Chat <span class="beta">BETA</span></h2>
@@ -507,7 +511,7 @@ async function vistaHoy(silencio) {
   const m = $('#main');
   if (!silencio) m.innerHTML = S.inicio ? pintaHoy(S.inicio) : esqueleto(5);
   if (S.inicio && !silencio) enganchaHoy();
-  try { const nuevo = limpiaInicio(await api('betaInicio')), igual = !silencio && S.inicio && JSON.stringify(nuevo) === JSON.stringify(S.inicio); S.inicio = nuevo; S.proyectos = nuevo.proyectos; MEM.poner('inicio', nuevo); if (S.vista === 'hoy' && !igual) { m.innerHTML = pintaHoy(S.inicio); enganchaHoy(); } pintarProyectos(); }
+  try { const nuevo = limpiaInicio(await api('betaInicio')), igual = !silencio && S.inicio && JSON.stringify(nuevo) === JSON.stringify(S.inicio); S.inicio = nuevo; S.proyectos = nuevo.proyectos; MEM.poner('inicio', nuevo); if (S.vista === 'hoy' && !igual) repintaHoy(); pintarProyectos(); }
   catch (e) { if (!S.inicio) m.innerHTML = `<div class="pg"><div class="vacio">⚠️ ${esc(e.message)}</div></div>`; }
 }
 function itTarea(t) {
@@ -518,8 +522,67 @@ function itTarea(t) {
     <span class="tag ${venc ? 'rojo' : ''}">${fechaBonita(t.fecha)}${t.hora ? ' · ' + esc(t.hora) : ''}</span>
     ${t.quien === 'humberto' ? '<span class="tag beto">Beto</span>' : ''}${auto ? '<span class="tag auto">⚡ Automática</span>' : ''}</div></div></div>`;
 }
+
+// ---- Lista de Hoy: un renglón por doctor, lo más urgente arriba.
+const HOYV = { todos: false, quien: 'todos', auto: false, html: '' };
+let LISTOS = { dia: '', k: {} };
+const NUESTRO = /^\s*(t[uú]|marco|diego|humberto|beto|equipo)\s*:/i;
+const AUTOMATICA = /autom[aá]tic|gracias por (comunicar|contactar|escribir|su mensaje|tu mensaje|su preferencia)|en breve|a la brevedad|lo antes posible|fuera de(l)? horario|horario de atenci|no (estoy|me encuentro|est[aá]|estamos|nos encontramos) disponible|(le|te) atender|bienvenid|asistente virtual|escrib(es|e) al consultorio|(te|se) comunicas? (con|al)|este es el n[uú]mero para|podemos ayudar(te|le)|nos pondremos en contacto|me pondr[eé] en contacto/i;
+const PESO = { contestar: 100, manual: 90, llamada: 80, cita: 70, paso: 60, frio: 40, quieto: 30 };
+function armaHoy(d) {
+  const hoy = hoyIso(), G = {}, autos = [], chat = {}; CH.lista.forEach(c => { if (c.id) chat[String(c.id)] = c; });
+  const grupo = (k, proyecto, id, nombre) => G[k] || (G[k] = { k, proyecto, id, nombre, tareas: [], mot: [], cal: false });
+  const mot = (g, tipo, texto, quien, t) => { if (!g.mot.some(m => m.tipo === tipo && (tipo !== 'manual' || m.t === t))) g.mot.push({ tipo, texto, quien, t }); };
+  // 1) Mensajes de verdad sin contestar: el último mensaje es del doctor (no nuestro ni de Marco)
+  const sin = CH.cargado ? CH.lista.filter(c => Number(c.sinLeer) > 0 && /^(Interesado|Llamada pendiente|Cita|Apartado)$/.test(c.etapa)).map(c => ({ id: String(c.id || ''), nombre: nombreC(c), ultimo: c.ultimoMsg || '', ultimoMs: msDe(c.ultimaHora) })) : d.porContestar;
+  sin.forEach(x => {
+    if (!x.id || NUESTRO.test(x.ultimo)) return;
+    if (AUTOMATICA.test(x.ultimo)) return autos.push(x);
+    const g = grupo('medica|' + x.id, 'medica', x.id, x.nombre); mot(g, 'contestar', 'Te escribió: “' + String(x.ultimo).slice(0, 110) + '”', 'diego'); g.msgMs = x.ultimoMs;
+  });
+  // 2) Tareas (las automáticas que ya no aplican no se muestran)
+  d.vencidas.concat(d.deHoy).forEach(t => {
+    const g = grupo(t.contacto ? (t.proyecto || 'medica') + '|' + t.contacto : 'tarea|' + t.id, t.proyecto || 'medica', t.contacto, t.nombre), c = chat[t.contacto];
+    g.tareas.push(t);
+    const regla = (/^regla:r_(\w+)/.exec(t.origen) || [])[1];
+    if (!regla) return mot(g, 'manual', t.titulo + (t.hora ? ' · ' + t.hora : ''), t.quien, t);
+    if (c && c.etapa === 'BAJA') return;
+    if (regla === 'llamada' && !(c && c.etapa !== 'Llamada pendiente')) mot(g, 'llamada', 'Pidió una llamada y no se ha hecho', t.quien);
+    if (regla === 'cita' && !(c && c.etapa !== 'Cita')) mot(g, 'cita', t.titulo.replace(/(\d{4}-\d\d-\d\d)/, f => fechaBonita(f).toLowerCase()), t.quien);
+    if (regla === 'frio' && !(c && Date.now() - msDe(c.ultimaHora) < 2 * 864e5)) { const dias = c && msDe(c.ultimaHora) ? Math.floor((Date.now() - msDe(c.ultimaHora)) / 864e5) : 0; mot(g, 'frio', dias ? 'Lleva ' + dias + ' días sin mensajes' : 'Lleva días sin mensajes', t.quien); }
+    if (regla === 'propios') mot(g, 'quieto', t.titulo, t.quien);
+    if (regla === 'seguimiento' && !d.seguimiento.some(s => s.id === t.contacto)) mot(g, 'paso', t.titulo, t.quien);
+  });
+  // 3) Próximos pasos de Seguimiento que ya tocan
+  d.seguimiento.forEach(x => {
+    const g = grupo('medica|' + x.id, 'medica', x.id, x.nombre), llamar = /\b(llamar|llamarle|marcar|marcarle|hablarle)\b/i.test(x.proximoPaso);
+    if (x.prioridad === 'caliente') g.cal = true;
+    const quien = /humberto/i.test(x.proximoPaso) || /^volver a (llamar|marcar)/i.test(x.proximoPaso) ? 'humberto' : x.quien;
+    if (llamar) g.mot = g.mot.filter(m => m.tipo !== 'llamada'); // el paso escrito a mano dice más que el automático
+    mot(g, llamar ? 'llamada' : 'paso', x.proximoPaso, quien);
+  });
+  const val = g => Math.max(...g.mot.map(m => PESO[m.tipo])) + (g.cal ? 5 : 0);
+  const l = Object.values(G).filter(g => {
+    if (!g.mot.length) return false;
+    const v = LISTOS.dia === hoy ? LISTOS.k[g.k] : 0; return !v || (g.msgMs && g.msgMs > v);
+  });
+  l.forEach(g => { g.mot.sort((a, b) => PESO[b.tipo] - PESO[a.tipo]); g.c = chat[g.id]; g.ms = g.c ? msDe(g.c.ultimaHora) : 0; g.quien = g.mot[0].quien === 'humberto' ? 'humberto' : 'diego'; });
+  l.sort((a, b) => val(b) - val(a) || b.ms - a.ms);
+  return { l, autos: autos.filter(x => !(LISTOS.dia === hoy && LISTOS.k['auto|' + x.id] >= x.ultimoMs)) };
+}
+function filaHoy(g) {
+  const m = g.mot[0], tel = g.c && g.c.telefono, otros = g.mot.slice(1);
+  const et = { contestar: ['Sin contestar', 'rojo'], manual: ['Tu tarea', 'verde'], llamada: ['Llamada', 'beto'], cita: ['Cita sin resultado', 'rojo'], paso: ['Siguiente paso', 'auto'], frio: ['Se enfría', ''], quieto: ['Sin movimiento', ''] }[m.tipo];
+  const acc = m.tipo === 'contestar' && tel ? `<button class="btn" data-chat="${esc(tel)}">Contestar</button>` : m.tipo === 'llamada' && tel ? `<a class="btn" href="tel:+${esc(tel)}">Llamar</a>` : (m.tipo === 'frio' || m.tipo === 'paso') && tel ? `<button class="btn sec" data-chat="${esc(tel)}">Chat</button>` : g.id ? `<button class="btn sec" data-f="${esc(g.id)}" data-fp="${esc(g.proyecto)}">Ver</button>` : '';
+  return `<div class="it hf" data-g="${esc(g.k)}"><button class="chk" aria-label="Listo por hoy"></button><div class="cu">
+    ${g.id ? `<button class="lk hn" data-f="${esc(g.id)}" data-fp="${esc(g.proyecto)}">${esc(g.nombre || g.id)}</button>` : ''}
+    <div class="hm">${m.t ? `<button class="hed" data-ed="${esc(m.t.id)}">${esc(m.texto)}</button>` : esc(m.texto)}</div>
+    ${otros.length ? `<div class="ho">También: ${otros.map(o => o.t ? `<button class="hed" data-ed="${esc(o.t.id)}">${esc(o.texto)}</button>` : esc(o.texto)).join(' · ')}</div>` : ''}
+    <div class="me"><span class="tag ${et[1]}">${et[0]}</span>${g.cal ? '<span class="tag rojo">🔥 Caliente</span>' : ''}<span class="tag">${g.quien === 'humberto' ? 'Beto' : 'Diego'}</span></div></div>${acc}</div>`;
+}
 function pintaHoy(d) {
-  const c = d.conteos || {}, tot = d.vencidas.length + d.deHoy.length;
+  const c = d.conteos || {}, A = armaHoy(d), cu = q => q === 'todos' ? A.l.length : A.l.filter(g => g.quien === q).length;
+  const L = A.l.filter(g => HOYV.quien === 'todos' || g.quien === HOYV.quien), ver = HOYV.todos ? L : L.slice(0, 10), tot = A.l.length;
   const sec = (t, l, cls = '') => l.length ? `<h3 class="${cls}">${t}<span class="n">${l.length}</span></h3><div class="lst">${l.map(itTarea).join('')}</div>` : '';
   const hora = new Date().getHours(), saludo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
   return `<div class="pg"><h2>${saludo}, ${d.yo === 'humberto' ? 'Beto' : 'Diego'}</h2>
@@ -529,18 +592,26 @@ function pintaHoy(d) {
     <button class="kpi" data-ir="Cita"><b>${c.citas || 0}</b><span>Con cita</span></button>
     <button class="kpi" data-ir="Apartado"><b>${(c.apartados || 0) + (c.vendidos || 0)}</b><span>Apartados</span></button>
   </div>
-  <p style="color:var(--tx2);font-size:14px;margin:14px 2px 0">${tot ? `Tienes <b style="color:var(--tx)">${tot}</b> pendiente${tot > 1 ? 's' : ''} para hoy` : '🎉 Nada pendiente para hoy'}${d.hechasHoy ? ` · ya hiciste ${d.hechasHoy}` : ''}.</p>
-  ${sec('Vencidas', d.vencidas, 'rojo')}${sec('Para hoy', d.deHoy)}
-  ${d.porContestar.length ? `<h3>Te escribieron y falta contestar<span class="n">${d.porContestar.length}</span></h3><div class="lst">${d.porContestar.map(x => `<div class="it"><div class="av" data-fid="${esc(x.id)}" style="width:36px;height:36px;font-size:13px;border-radius:50%">${esc(ini(x.nombre))}</div><div class="cu"><button class="lk" data-chat="${esc(x.telefono)}">${esc(x.nombre)}</button><div class="me"><span>${esc(x.ultimo)}</span></div><div class="me"><span class="tag verde">${esc(x.etapa)}</span><span>${hace(x.ultimoMs)}</span>${x.sinLeer ? `<span class="tag rojo">${x.sinLeer} sin leer</span>` : ''}</div></div></div>`).join('')}</div>` : ''}
-  ${d.seguimiento.length ? `<h3>Agendado en Seguimiento<span class="n">${d.seguimiento.length}</span></h3><div class="lst">${d.seguimiento.map(x => `<div class="it"><div class="cu"><div class="ti">${esc(x.proximoPaso)}</div><div class="me"><button class="lk" data-f="${esc(x.id)}" data-fp="medica">${esc(x.nombre)}</button><span class="tag ${x.fecha < hoyIso() ? 'rojo' : ''}">${fechaBonita(x.fecha)}</span>${x.prioridad ? `<span class="tag">${esc(x.prioridad)}</span>` : ''}</div></div></div>`).join('')}</div>` : ''}
+  <p style="color:var(--tx2);font-size:14px;margin:14px 2px 0">${tot ? `<b style="color:var(--tx)">${tot}</b> ${tot > 1 ? 'doctores o pendientes' : 'pendiente'} por atender${tot > 10 ? '. Empieza por los primeros' : ''}` : '🎉 Nada pendiente para hoy'}${d.hechasHoy ? ` · ya hiciste ${d.hechasHoy}` : ''}.</p>
+  <div class="filtros" style="margin:12px 0 0">${[['todos', 'Todos'], ['diego', 'Diego'], ['humberto', 'Beto']].map(([k, t]) => `<button class="chip ${HOYV.quien === k ? 'on' : ''}" data-hq="${k}">${t} · ${cu(k)}</button>`).join('')}</div>
+  <h3>${HOYV.todos || L.length <= 10 ? 'Por atender' : 'Los 10 más urgentes'}</h3>
+  <div class="lst">${ver.map(filaHoy).join('') || '<div class="vacio">Nada pendiente aquí.</div>'}</div>
+  ${L.length > 10 ? `<button class="btn gris" id="hmas" style="width:100%;margin-top:10px">${HOYV.todos ? 'Ver solo los 10 más urgentes' : 'Ver los otros ' + (L.length - 10)}</button>` : ''}
+  ${A.autos.length ? `<h3>Parecen respuestas automáticas<span class="n">${A.autos.length}</span></h3><button class="btn gris" id="haut" style="width:100%">${HOYV.auto ? 'Ocultar' : 'Revisarlas por si alguna es de verdad'}</button>${HOYV.auto ? `<div class="lst" style="margin-top:8px">${A.autos.map(x => { const c = CH.lista.find(y => String(y.id) === x.id); return `<div class="it hf" data-g="auto|${esc(x.id)}"><button class="chk" aria-label="Quitar por hoy"></button><div class="cu"><button class="lk hn" data-f="${esc(x.id)}" data-fp="medica">${esc(x.nombre)}</button><div class="ho">${esc(String(x.ultimo).slice(0, 140))}</div></div>${c ? `<button class="btn sec" data-chat="${esc(c.telefono)}">Chat</button>` : ''}</div>`; }).join('')}</div>` : ''}` : ''}
   ${sec('Próximas', d.proximas)}
   </div><button class="fab" id="fab">＋ Tarea</button>`;
+}
+function repintaHoy() { if (S.vista !== 'hoy' || !S.inicio) return; const m = $('#main'), y = m.scrollTop, x = pintaHoy(S.inicio); if (x === HOYV.html && m.querySelector('.kpis')) return; HOYV.html = x; m.innerHTML = x; enganchaHoy(); m.scrollTop = y; }
+function toastDeshacer(t, fn) {
+  const el = $('#toast'); el.innerHTML = esc(t) + ' <button style="border:0;background:none;color:#8FE3C0;font-weight:700;padding:4px 8px;pointer-events:auto">Deshacer</button>'; el.classList.add('si');
+  el.querySelector('button').onclick = async () => { el.classList.remove('si'); try { await fn(); toast('Deshecho'); } catch (e) { toast('⚠️ ' + e.message); } };
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('si'), 5000);
 }
 function enganchaHoy() {
   const m = $('#main');
   m.querySelectorAll('[data-f]').forEach(b => b.onclick = () => abrirFicha(b.dataset.fp, b.dataset.f));
   m.querySelectorAll('[data-chat]').forEach(b => b.onclick = () => { CH.tel = b.dataset.chat; ir('chats'); setTimeout(() => abrirChat(b.dataset.chat), 30); });
-  m.querySelectorAll('.it[data-t] .chk').forEach(b => b.onclick = async () => {
+  m.querySelectorAll('.it[data-t] > .chk').forEach(b => b.onclick = async () => {
     const it = b.closest('.it'), id = it.dataset.t; b.classList.add('si'); b.textContent = '✓';
     try {
       await api('betaTareaEstado', id, 'hecha'); HECHAS.add(id);
@@ -551,6 +622,23 @@ function enganchaHoy() {
   });
   m.querySelectorAll('.it[data-t] .ti').forEach(el => el.onclick = () => { const id = el.closest('.it').dataset.t; const t = ['vencidas', 'deHoy', 'proximas'].flatMap(k => S.inicio[k]).find(x => x.id === id); if (t) formTarea(t); });
   m.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => { S.proyecto = 'medica'; S.enfocar = b.dataset.ir; ir('embudo'); });
+  const todas = () => ['vencidas', 'deHoy', 'proximas'].flatMap(k => S.inicio[k]);
+  m.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { const t = todas().find(x => x.id === b.dataset.ed); if (t) formTarea(t); });
+  m.querySelectorAll('[data-hq]').forEach(b => b.onclick = () => { HOYV.quien = b.dataset.hq; HOYV.todos = false; repintaHoy(); });
+  if ($('#hmas')) $('#hmas').onclick = () => { HOYV.todos = !HOYV.todos; repintaHoy(); };
+  if ($('#haut')) $('#haut').onclick = () => { HOYV.auto = !HOYV.auto; repintaHoy(); };
+  m.querySelectorAll('.hf > .chk').forEach(b => b.onclick = async () => {
+    if (b.disabled) return; b.disabled = true;
+    const it = b.closest('.it'), k = it.dataset.g, ids = todas().filter(t => t.fecha <= hoyIso() && k === (t.contacto ? (t.proyecto || 'medica') + '|' + t.contacto : 'tarea|' + t.id)).map(t => t.id), antes = JSON.stringify(S.inicio);
+    b.classList.add('si'); b.textContent = '✓';
+    try {
+      for (const id of ids) { await api('betaTareaEstado', id, 'hecha'); HECHAS.add(id); }
+      if (LISTOS.dia !== hoyIso()) LISTOS = { dia: hoyIso(), k: {} };
+      LISTOS.k[k] = Date.now(); MEM.poner('listos', LISTOS); limpiaInicio(S.inicio); S.inicio.hechasHoy += ids.length; MEM.poner('inicio', S.inicio);
+      it.classList.add('fuera'); setTimeout(() => { if (S.vista === 'hoy') repintaHoy(); }, 300);
+      toastDeshacer('✓ Listo por hoy', async () => { for (const id of ids) { await api('betaTareaEstado', id, 'pendiente'); HECHAS.delete(id); } delete LISTOS.k[k]; MEM.poner('listos', LISTOS); S.inicio = JSON.parse(antes); MEM.poner('inicio', S.inicio); if (S.vista === 'hoy') repintaHoy(); });
+    } catch (e) { b.disabled = false; b.classList.remove('si'); b.textContent = ''; toast('⚠️ ' + e.message); }
+  });
   const f = $('#fab'); if (f) f.onclick = () => formTarea({});
 }
 
@@ -941,7 +1029,7 @@ async function sincChats() {
         if (cambio && CH.tel === tel) pintaConv();
       }
       contarSinLeer(); guardaChats();
-      if (S.vista === 'chats') pintaListaCh();
+      if (S.vista === 'chats') pintaListaCh(); else repintaHoy();
     } catch (e) { if (!CH.cargado && $('#cls')) $('#cls').innerHTML = `<div class="vacio">⚠️ ${esc(e.message)}</div>`; }
     finally { CH.sincronizando = null; if (CH.pend) { CH.pend = false; sincChats(); } }
   })();
